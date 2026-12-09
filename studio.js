@@ -155,7 +155,7 @@ const BeatmapStudio = (()=>{
   };
   // Persist exact manual timing; do not silently regenerate or quantize custom maps.
   const originalSaveChart=saveChart;
-  saveChart=()=>{if(state.editor)storeTiming();originalSaveChart();save('chart',{name:state.name,difficulty:state.difficulty,rating:state.rating,chordGlow:state.chordGlow!==false,customChart:state.customChart,notes:chartNotes(),bpm:state.analysis?.bpm,creatorTiming:state.creatorTiming,audioTrim:state.audioTrim});};
+  saveChart=()=>{if(state.editor)storeTiming();originalSaveChart();};
   const originalLevel=currentLevel;
   currentLevel=()=>{const level=originalLevel();level.chart.creatorTiming=state.creatorTiming||settings();return level;};
   const originalCapture=captureSongMode;
@@ -163,7 +163,7 @@ const BeatmapStudio = (()=>{
   const originalSwitch=switchSongMode;
   switchSongMode=async create=>{await originalSwitch(create);selection.clear();recorder.undo=[];recorder.redo=[];recorder.selected=-1;state.creatorTiming=songModeDrafts[create?'create':'play']?.creatorTiming||null;if(create){restoreTiming(state.creatorTiming||{bpm:state.analysis?.bpm||120});render();}};
   const originalApply=applyLevel;
-  applyLevel=async level=>{const editAfter=openingLibrary||state.editor;openingLibrary=false;await originalApply(level);state.creatorTiming=state.creatorTiming||level.chart.creatorTiming||null;if(editAfter){state.customChart=true;setTab(true);restoreTiming(state.creatorTiming||{bpm:level.chart.bpm||120});saveChart();say('Saved map opened for editing.');}render();};
+  applyLevel=async (level,options={})=>{const editAfter=!options.exact&&(openingLibrary||state.editor);openingLibrary=false;await originalApply(level,{exact:options.exact||editAfter});state.creatorTiming=state.creatorTiming||level.chart.creatorTiming||null;if(editAfter){state.customChart=true;setTab(true);restoreTiming(state.creatorTiming||{bpm:level.chart.bpm||120});saveChart();say('Saved map opened for editing.');}render();};
   $('studioLibrary').onclick=()=>{openingLibrary=true;showLocalSongs();};
   $('localSongsDialog').addEventListener('close',()=>{openingLibrary=false;});
   $('studioCurrent').onclick=async()=>{

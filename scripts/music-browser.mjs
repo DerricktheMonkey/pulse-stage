@@ -30,5 +30,57 @@ try{
  // Exercise old charts that lack trim metadata. Protect manual timing and offsets.
  const legacy=await page.evaluate(async()=>{const item=(await read('localLevels'))[0],level=await read('localLevel:'+item.id);delete level.chart.audioTrim;level.difficulty='beginner';level.chart.notes=[{time:2.5,lane:1,duration:.75},{time:10,lane:2,duration:0}];level.chart.creatorTiming={bpm:120,anchor:.125,division:4,span:4};await applyLevel(level);return {trim:state.audioTrim,notes:chartNotes(),difficulty:state.difficulty,anchor:state.creatorTiming.anchor};});
  assert.equal(legacy.difficulty,'easy');assert(Math.abs(legacy.notes[0].time+legacy.trim.start-2.5)<1e-6);assert.equal(legacy.notes[0].duration,.75);passed.push('old saved charts rebase once, preserving hold lengths and source alignment');
+ // Seed a device save from an older mapper. Use the selector and Play controls a player uses.
+ await page.evaluate(async()=>{
+  const saved=(await read('localLevels'))[0],level=await read('localLevel:'+saved.id);
+  level.name='Legacy automatic';level.difficulty='normal';level.chart.customChart=false;
+  level.chart.notes=[{time:.123,lane:3,duration:0}];
+  await save('localLevel:legacy',level);
+  await save('localLevels',[{...saved,id:'legacy',name:level.name,difficulty:'normal',noteCount:1},saved]);
+ });
+ await page.click('[data-diff="hard"]');
+ await page.waitForFunction(()=>!state.busy&&state.difficulty==='hard');
+ await page.click('#localSongsBtn');
+ const loadOldMap=page.locator('#localSongCards .song-card').filter({hasText:'Legacy automatic'}).getByText('Load song');
+ await loadOldMap.click();
+ await page.waitForFunction(()=>state.name==='Legacy automatic'&&!state.loading);
+ const expected=await page.evaluate(async()=>{
+  const fresh=await scanSong(state.buffer,'hard');
+  return fresh.notes.map(n=>({time:n.time,lane:n.lane,duration:n.duration,...(n.softChord?{softChord:true}:{})}));
+ });
+ assert(expected.length>1);
+ assert.deepEqual(await page.evaluate(()=>chartNotes()),expected);
+ assert.equal(await page.locator('[data-diff="hard"]').getAttribute('aria-pressed'),'true');
+ await page.click('#playBtn');await page.waitForFunction(()=>state.playing);await page.evaluate(()=>returnToMenu());
+ passed.push('first load of a legacy Normal device save plays the current Hard map without reselecting difficulty');
+
+ await page.evaluate(async()=>{
+  const level=await read('localLevel:legacy');
+  requestAPI=async()=>({id:'cloud-check',title:'Community chart',creator:'Test',chart:level.chart,difficulty:'easy'});
+  libraryFetch=async()=>new Response(level.audioBytes,{headers:{'Content-Type':'audio/wav'}});
+  await loadCloudSong('cloud-check');
+ });
+ assert.deepEqual(await page.evaluate(()=>chartNotes()),expected);
+ assert.equal(await page.evaluate(()=>state.difficulty),'hard');
+ await page.click('#localSongsBtn');await loadOldMap.click();
+ await page.waitForFunction(()=>state.name==='Legacy automatic'&&!state.loading);
+ assert.equal(new URL(page.url()).searchParams.has('song'),false);
+ await page.reload();await page.evaluate(()=>studioReady);
+ assert.deepEqual(await page.evaluate(()=>chartNotes()),expected);
+ assert.equal(await page.evaluate(()=>state.difficulty),'hard');
+ passed.push('Hard carries across community and device songs and refresh restores the selected song and map');
+
+ // A generated variant of an authored chart must leave the creator’s original available.
+ await page.evaluate(async()=>{
+  const saved=(await read('localLevels')).find(row=>row.id!=='legacy');
+  await applyLevel(await read('localLevel:'+saved.id));
+ });
+ assert.equal(await page.evaluate(()=>state.difficulty),'hard');
+ assert.deepEqual(await page.evaluate(()=>chartNotes()),expected);
+ await page.reload();await page.evaluate(()=>studioReady);
+ await page.click('[data-diff="easy"]');
+ await page.waitForFunction(()=>state.customChart&&state.difficulty==='easy'&&!state.busy);
+ assert.deepEqual(await page.evaluate(()=>chartNotes()),custom.notes);
+ passed.push('changing back to the authored difficulty restores its exact notes after refresh');
  assert.deepEqual(errors,[]);await writeFile('.music-results/browser.json',JSON.stringify({passed,errors,counts,audio},null,2));console.log('PASS',passed);
 }catch(error){await writeFile('.music-results/browser.json',JSON.stringify({passed,errors,failure:String(error.stack)},null,2));throw error;}finally{await browser.close();await new Promise(r=>server.close(r));}
