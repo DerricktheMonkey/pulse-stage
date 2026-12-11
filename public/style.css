@@ -118,3 +118,11 @@
 /* Reduce full-screen compositor work while keeping original video resolution. */
 .running .stage-panel{backdrop-filter:none;box-shadow:none}
 .running .lane-grid::before{animation:none;transform:none}
+
+.lane-bindings{margin-inline:0;min-width:0;border:0;padding-inline:0}
+.lane-bindings legend{font-weight:700}
+.bind-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem;margin:.5rem 0}
+.bind-grid label{text-align:center;font-size:.875rem}
+.bind-grid button{display:block;width:100%;margin-top:.25rem;padding:.45rem .1rem}
+.bind-grid button[aria-pressed=true]{outline:2px solid currentColor}
+#keybindStatus:not(:empty){display:block;margin-top:.4rem}

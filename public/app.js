@@ -155,7 +155,7 @@ async function begin(){
   const fullscreen=requestGameFullscreen();if($('results').open)$('results').close();setTab(false);await audio().resume();await startupWait(fullscreen);
   document.body.classList.add('running');$('countdown').textContent='';status('');await prepareLevelStart();
   if(ticket!==state.startTicket){if(!state.starting)state.media?.pause?.();return;}state.notes=state.customChart?E.markChords(state.notes):E.snapCloseNotes(state.notes);updateNoteTravel();resetRun();if(typeof Leaderboard!=='undefined')Leaderboard.beginRun();
-  state.openingLead=E.openingLead(state.notes,state.noteTravel||+$('speed').value||.65,offset());state.openingCount=3;state.position=-3*trainingPlaybackRate()-state.openingLead;startSource(state.position);$('stageMessage').hidden=true;$('pauseBtn').disabled=false;$('pauseBtn').textContent='Ⅱ Pause';$('restartBtn').disabled=false;$('playBtn').innerHTML='RESTART TRACK <span>↻</span>';status('D · F · J · K to play. Escape to pause.');$('game').scrollIntoView({block:'center',behavior:'instant'});
+  state.openingLead=E.openingLead(state.notes,state.noteTravel||+$('speed').value||.65,offset());state.openingCount=3;state.position=-3*trainingPlaybackRate()-state.openingLead;startSource(state.position);$('stageMessage').hidden=true;$('pauseBtn').disabled=false;$('pauseBtn').textContent='Ⅱ Pause';$('restartBtn').disabled=false;$('playBtn').innerHTML='RESTART TRACK <span>↻</span>';status(keys.map((_,i)=>laneBindings.label(i)).join(' · ')+' to play. Escape to pause.');$('game').scrollIntoView({block:'center',behavior:'instant'});
  }catch(error){if(ticket===state.startTicket){stopToStudio();status('Could not start this level: '+error.message);}}
  finally{if(ticket===state.startTicket){state.starting=false;$('playBtn').disabled=false;}}
 }
@@ -263,7 +263,7 @@ function render(now){
  drawHoldCues(now,active?chartT:0);drawHitEffects(now);if(typeof BattleView!=='undefined'&&typeof BattleMode!=='undefined'&&BattleMode.isRunning())BattleView.draw(BattleMode.playfieldTime()-(t-frameT),now,{travel,offset:chartOffset,colors:state.palette,chordGlow:state.chordGlow!==false,openingLead:state.openingLead||0,accuracy:state.judged?100*state.weight/state.judged:100});if(now>state.feedbackUntil&&$('feedback').textContent)$('feedback').textContent='';const progress=state.buffer?Math.max(0,Math.min(1,(active?t:state.position)/state.buffer.duration)):0;$('progressFill').style.transform='scaleX('+progress+')';const elapsed=fmt(active?t:state.position);if($('elapsed').textContent!==elapsed)$('elapsed').textContent=elapsed;if(state.hudDirty){state.hudDirty=false;updateHUD();}if(monitor)PulsePerformance.sample(now,t,performance.now()-drawStarted);requestAnimationFrame(render);}
 function laneFromEvent(e){const r=canvas.getBoundingClientRect(),relative=(e.clientX-r.left-r.width*.045)/(r.width*.91);return Math.max(0,Math.min(3,Math.floor(relative*4)));}
 canvas.addEventListener('pointerdown',e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);const lane=laneFromEvent(e);state.pointers.set(e.pointerId,lane);press(lane);});function pointerUp(e){const lane=state.pointers.get(e.pointerId);if(lane!==undefined){state.pointers.delete(e.pointerId);if(![...state.pointers.values()].includes(lane))release(lane);}}canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',pointerUp);canvas.addEventListener('lostpointercapture',pointerUp);
-const keys=['KeyD','KeyF','KeyJ','KeyK'];
+const keys=laneBindings.codes;
 function practiceBeatDuration(){const beat=60/Number(state.analysis?.bpm);return (Number.isFinite(beat)&&beat>0?beat:.5)/(state.playbackRate||1);}
 function togglePracticeFreeze(){
  if(!$('practice').checked||!state.buffer||(!state.playing&&!state.paused)||typeof BattleMode!=='undefined'&&BattleMode.active())return false;
@@ -276,8 +276,7 @@ function handleGameKeydown(e){
  const target=e.target||{},typing=target.isContentEditable||target.tagName==='TEXTAREA'||target.tagName==='INPUT'&&!target.readOnly&&!['range','checkbox','radio','button','submit','reset'].includes(target.type);
  if(typing)return;
  const overlay=$('help').open||$('results').open||$('libraryDialog').open||$('localSongsDialog').open||$('battleDialog')?.open||$('battleLeaveDialog')?.open;if(overlay||(!state.playing&&!state.paused))return;
- const fallback=e.key==='Enter'?'Enter':e.key===' '||e.key==='Spacebar'?'Space':e.key==='Escape'||e.key==='Esc'?'Escape':/^[dfjkr]$/i.test(e.key||'')?'Key'+e.key.toUpperCase():'';
- const code=/^Key[DFJKR]$/.test(e.code||'')||['Enter','NumpadEnter','Space','Escape'].includes(e.code)?e.code:fallback;
+ const code=gameInputCode(e);
  const solo=!(typeof BattleMode!=='undefined'&&BattleMode.active());
  const consume=()=>{e.preventDefault();e.stopPropagation?.();if(['INPUT','SELECT','BUTTON'].includes(target.tagName))target.blur?.();};
  // Reserve gameplay keys before a focused selector/button sees native key actions.
@@ -287,7 +286,16 @@ function handleGameKeydown(e){
  if(code==='Escape'){consume();if(e.repeat)return;if(state.paused&&$('pauseMenu').open)returnToMenu();else pause();return;}
  const lane=keys.indexOf(code);if(lane>=0){consume();if(!e.repeat&&!$('pauseMenu').open)press(lane);}
 }
-function handleGameKeyup(e){if(state.editor)return;const code=/^Key[DFJK]$/.test(e.code||'')?e.code:/^[dfjk]$/i.test(e.key||'')?'Key'+e.key.toUpperCase():'';const lane=keys.indexOf(code);if(lane>=0)release(lane);}
+function gameInputCode(event){
+ if(event.code&&event.code!=='Unidentified')return event.code;
+ const key=event.key||'';
+ if(/^[a-z]$/i.test(key))return 'Key'+key.toUpperCase();
+ if(/^[0-9]$/.test(key))return 'Digit'+key;
+ if(key===' '||key==='Spacebar')return 'Space';
+ if(key==='Esc')return 'Escape';
+ return key;
+}
+function handleGameKeyup(e){if(state.editor)return;const lane=keys.indexOf(gameInputCode(e));if(lane>=0)release(lane);}
 document.addEventListener('keydown',handleGameKeydown,true);document.addEventListener('keyup',handleGameKeyup,true);window.addEventListener('blur',()=>{if(state.playing)pause();});document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.playing)pause();});
 function setTab(editor){if(typeof stopEditorTransport==='function')stopEditorTransport();if(editor&&(state.playing||state.paused))stopToStudio();state.editor=editor;$('gameView').hidden=editor;$('editorView').hidden=!editor;$('playModeBtn').classList.toggle('selected',!editor);$('createModeBtn').classList.toggle('selected',editor);$('playModeBtn').setAttribute('aria-pressed',String(!editor));$('createModeBtn').setAttribute('aria-pressed',String(editor));$('creationSetup').hidden=!editor;document.body.classList.toggle('creation-mode',editor);$('changeSongBtn').hidden=editor;$('stageMode').textContent=editor?'CREATE':'4 KEY';if(editor){drawEditor();if(typeof refreshRecorder==='function')refreshRecorder();}else resize();}
 function drawEditor(){if(typeof renderEditor==='function')renderEditor();}
