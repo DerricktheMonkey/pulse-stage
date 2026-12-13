@@ -175,31 +175,32 @@ function pause(showMenu=true){if(typeof BattleMode!=='undefined'&&BattleMode.isR
 function returnToMenu(){if(typeof BattleMode!=='undefined'&&BattleMode.active()){BattleMode.leave();return;}if($('pauseMenu').open)$('pauseMenu').close();stopToStudio();document.querySelector('main').scrollIntoView({block:'start'});status('Back in the studio. Your track and chart are ready.');}
 function chartNotes(){return state.notes.map(n=>({time:n.time,lane:n.lane,duration:n.duration,...(n.softChord?{softChord:true}:{})}));}
 function updateLife(){const maxHealth=state.maxHealth||E.MAX_LIFE;const practice=$('practice').checked&&!(typeof BattleMode!=='undefined'&&BattleMode.isRunning());$('lifeRule').textContent=typeof BattleMode!=='undefined'&&BattleMode.isRunning()?'Battle · '+state.health+' / '+maxHealth+' lives · double loss when only you miss':practice?'Training · '+(state.playbackRate||1).toFixed(2)+'× · unlimited life':(state.difficulty||'normal')+' · '+state.health+' / '+maxHealth+' lives';$('lifeFill').style.width=(practice?100:Math.max(0,Math.min(100,state.health/maxHealth*100)))+'%';$('lifeBar').setAttribute('aria-valuemax',maxHealth);$('lifeBar').setAttribute('aria-valuenow',practice?maxHealth:state.health);document.body.classList.toggle('low-life',!practice&&state.playing&&state.health<=maxHealth*.3);}
-function burst(lane){const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;state.effects.push({lane,color:state.palette[lane],born:performance.now(),duration:reduced?180:480,particles:reduced?0:10});if(state.effects.length>24)state.effects.shift();}
-function drawHitEffects(now){
+function burst(lane,field=state,now=performance.now()){const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;field.effects.push({lane,color:field.palette[lane],born:now,duration:reduced?180:480,particles:reduced?0:10});if(field.effects.length>24)field.effects.shift();}
+function drawHitEffects(now,field=state,surface=g){
  // Reuse the effect list instead of allocating an array on every display frame.
- const effects=state.effects;let kept=0;
+ const effects=field.effects;let kept=0;
  for(let i=0;i<effects.length;i++){
   const e=effects[i],age=now-e.born;if(age>=e.duration)continue;
   effects[kept++]=e;
   const p=Math.max(0,age/e.duration),a=point(e.lane,1),b=point(e.lane+1,1),x=(a.x+b.x)/2,y=a.y;
-  if(typeof PulseNoteSprites!=='undefined'&&PulseNoteSprites.effects?.draw(g,e,p,x,y))continue;
-  g.save();g.globalAlpha=1-p;g.strokeStyle=e.color;g.fillStyle=e.color;g.lineWidth=3*(1-p)+1;g.shadowColor=e.color;g.shadowBlur=15;g.beginPath();g.ellipse(x,y,12+p*48,5+p*20,0,0,Math.PI*2);g.stroke();
-  for(let j=0;j<e.particles;j++){const angle=Math.PI*2*j/e.particles;g.fillRect(x+Math.cos(angle)*p*65,y+Math.sin(angle)*p*38-p*35,4*(1-p)+1,4*(1-p)+1);}g.restore();
+  if(typeof PulseNoteSprites!=='undefined'&&PulseNoteSprites.effects?.draw(surface,e,p,x,y))continue;
+  surface.save();surface.globalAlpha=1-p;surface.strokeStyle=e.color;surface.fillStyle=e.color;surface.lineWidth=3*(1-p)+1;surface.shadowColor=e.color;surface.shadowBlur=15;surface.beginPath();surface.ellipse(x,y,12+p*48,5+p*20,0,0,Math.PI*2);surface.stroke();
+  for(let j=0;j<e.particles;j++){const angle=Math.PI*2*j/e.particles;surface.fillRect(x+Math.cos(angle)*p*65,y+Math.sin(angle)*p*38-p*35,4*(1-p)+1,4*(1-p)+1);}surface.restore();
  }
  effects.length=kept;
 }
-function drawHoldCues(now,chartTime){if(!state.playing&&!state.paused)return;for(let lane=0;lane<4;lane++){const cue=E.holdCue(state.holds[lane],chartTime),released=now<state.releaseUntil[lane];if(!cue&&!released)continue;const center=point(lane+.5,1),color=released?'#fff2b5':state.palette[lane],label=released?'RELEASE':cue.remaining<=.25?Math.max(.1,Math.ceil(cue.remaining*10)/10).toFixed(1)+'s':'HOLD';g.save();g.strokeStyle=color;g.fillStyle=color;g.lineWidth=3;g.shadowColor=color;g.shadowBlur=released?18:8;g.beginPath();g.arc(center.x,center.y,released?15:12,-Math.PI/2,-Math.PI/2+Math.PI*2*(released?1:cue.progress));g.stroke();g.font='bold '+(w<500?9:11)+'px sans-serif';g.textAlign='center';g.textBaseline='middle';g.lineWidth=4;g.strokeStyle='#080c16';g.strokeText(label,center.x,center.y+26);g.fillText(label,center.x,center.y+26);g.restore();}}
+function drawHoldCues(now,chartTime,field=state,surface=g){if(!state.playing&&!state.paused)return;for(let lane=0;lane<4;lane++){const cue=E.holdCue(field.holds[lane],chartTime),released=now<field.releaseUntil[lane];if(!cue&&!released)continue;const center=point(lane+.5,1),color=released?'#fff2b5':field.palette[lane],label=released?'RELEASE':cue.remaining<=.25?Math.max(.1,Math.ceil(cue.remaining*10)/10).toFixed(1)+'s':'HOLD';surface.save();surface.strokeStyle=color;surface.fillStyle=color;surface.lineWidth=3;surface.shadowColor=color;surface.shadowBlur=released?18:8;surface.beginPath();surface.arc(center.x,center.y,released?15:12,-Math.PI/2,-Math.PI/2+Math.PI*2*(released?1:cue.progress));surface.stroke();surface.font='bold '+(w<500?9:11)+'px sans-serif';surface.textAlign='center';surface.textBaseline='middle';surface.lineWidth=4;surface.strokeStyle='#080c16';surface.strokeText(label,center.x,center.y+26);surface.fillText(label,center.x,center.y+26);surface.restore();}}
 function updateHUD(){updateLife();const acc=state.judged?100*state.weight/state.judged:100;$('score').textContent=String(state.score).padStart(7,'0');$('accuracy').innerHTML=acc.toFixed(2)+'<span>%</span>';$('combo').textContent=state.combo>1?state.combo+' PERFECT COMBO':'';}
 function judge(note,result){if(note.result)return;note.result=result;
  // A hold is one judged note: retiring it also retires its release.
  if(state.holds?.[note.lane]===note)state.holds[note.lane]=null;
- state.runGrades?.push(result);state.judged++;state.counts[result]++;const weight={PERFECT:1,GREAT:.8,GOOD:.5,MISS:0}[result];state.weight+=weight;if(result==='PERFECT'){state.combo++;state.maxCombo=Math.max(state.maxCombo,state.combo);}else state.combo=0;if(result!=='MISS'){state.score+=Math.round(1000*weight);burst(note.lane);}if(typeof BattleMode!=='undefined'&&BattleMode.isRunning())BattleMode.onJudge(note,result);else state.health=E.nextHealth(state.health,result,state.difficulty,state.maxHealth||E.MAX_LIFE);state.feedbackUntil=performance.now()+450;$('feedback').textContent=result;$('feedback').style.color=result==='MISS'?'#ff859f':result==='GOOD'?'#fddc8f':state.palette[note.lane];state.hudDirty=true;if(state.health<=0&&!$('practice').checked&&!(typeof BattleMode!=='undefined'&&BattleMode.isRunning()))finish(false);}
+ state.runGrades?.push(result);state.judged++;state.counts[result]++;const weight={PERFECT:1,GREAT:.8,GOOD:.5,MISS:0}[result];state.weight+=weight;if(result==='PERFECT'){state.combo++;state.maxCombo=Math.max(state.maxCombo,state.combo);}else state.combo=0;if(result!=='MISS'){state.score+=Math.round(1000*weight);burst(note.lane);}if(typeof BattleMode!=='undefined'&&BattleMode.isRunning())BattleMode.onJudge(note,result);else state.health=E.nextHealth(state.health,result,state.difficulty,state.maxHealth||E.MAX_LIFE);state.feedbackUntil=performance.now()+450;$('feedback').textContent=result;$('feedback').style.color=feedbackColor(result,note.lane);state.hudDirty=true;if(state.health<=0&&!$('practice').checked&&!(typeof BattleMode!=='undefined'&&BattleMode.isRunning()))finish(false);}
+function feedbackColor(grade,lane){return grade==='MISS'?'#ff859f':grade==='GOOD'?'#fddc8f':state.palette[lane];}
 function press(lane){if(state.paused&&state.practiceFrozen){state.pressed[lane]=true;return;}if(!state.playing||state.pressed[lane]||state.openingLead>0&&songTime() < -state.openingLead||state.rewindTarget!==undefined&&audibleContextTime()<state.origin+state.rewindTarget/(state.playbackRate||1))return;state.pressed[lane]=true;state.flashes[lane]=performance.now();const t=songTime()-offset();if(state.holds[lane]&&!state.holds[lane].result)return;
  state.noteCursor=E.pendingIndex(state.notes,state.noteCursor||0);
  for(let i=state.noteCursor;i<state.notes.length;i++){const n=state.notes[i];if(n.time>=t-E.HIT_WINDOW)break;if(!n.result&&!n.started)judge(n,'MISS');if(!state.playing)return;}
  state.noteCursor=E.pendingIndex(state.notes,state.noteCursor);const candidate=E.nextPlayable(state.notes,lane,t,state.noteCursor),delta=candidate?Math.abs(candidate.time-t):Infinity;
- if(candidate){for(let i=state.noteCursor;i<state.notes.length;i++){const n=state.notes[i];if(n.time>=candidate.time-.001)break;if(!n.result&&!n.started&&!E.simultaneousHeads(n,candidate))judge(n,'MISS');if(!state.playing)return;}let result=E.judgement(delta);if(result){if(candidate.duration>.05){candidate.started=true;candidate.startGrade=result;state.holds[lane]=candidate;burst(lane);state.feedbackUntil=performance.now()+250;$('feedback').textContent='HOLD';}else judge(candidate,result);}}
+ if(candidate){for(let i=state.noteCursor;i<state.notes.length;i++){const n=state.notes[i];if(n.time>=candidate.time-.001)break;if(!n.result&&!n.started&&!E.simultaneousHeads(n,candidate))judge(n,'MISS');if(!state.playing)return;}let result=E.judgement(delta);if(result){if(candidate.duration>.05){candidate.started=true;candidate.startGrade=result;state.holds[lane]=candidate;burst(lane);state.feedbackUntil=performance.now()+250;$('feedback').textContent='HOLD';$('feedback').style.color=state.palette?.[lane]||'';}else judge(candidate,result);}}
  state.noteCursor=E.pendingIndex(state.notes,state.noteCursor);
 }
 function release(lane){state.pressed[lane]=false;if(!state.playing)return;const n=state.holds[lane];if(n){const chartT=songTime()-offset();const remaining=n.time+n.duration-chartT;judge(n,remaining<=.16?n.startGrade:'MISS');state.holds[lane]=null;}}
@@ -218,6 +219,7 @@ function resize(){
   $('backgroundMotion')?.checked!==false;
  const scale=typeof PulsePerformance==='undefined'?dpr:PulsePerformance.playfield.pixelRatio(w,h,dpr,movingBackground);
  const width=Math.round(w*scale),height=Math.round(h*scale);
+ if(typeof BattleView!=='undefined')BattleView.resize(width,height,w,h);
  if(canvas.width===width&&canvas.height===height&&state.canvasDpr===dpr)return;
  canvas.width=width;canvas.height=height;
  // Keep the warmed note textures across a resolution change.
@@ -225,14 +227,13 @@ function resize(){
  if(!state.playing&&!state.paused)drawEditor();
 }new ResizeObserver(resize).observe(canvas);
 function point(lane,p){const width=w*.91;return {x:w/2+(lane/4-.5)*width,y:28+(h-70)*p};}
-function quad(lane,p1,p2,color,inset=1){const laneWidth=w*.91/4;
- g.fillStyle=color;
- g.fillRect(w*.045+lane*laneWidth+inset,28+(h-70)*p1,laneWidth-2*inset,(h-70)*(p2-p1));
+function quad(lane,p1,p2,color,inset=1,target=g){const laneWidth=w*.91/4;
+ target.fillStyle=color;
+ target.fillRect(w*.045+lane*laneWidth+inset,28+(h-70)*p1,laneWidth-2*inset,(h-70)*(p2-p1));
 }
 function render(now){
  if(typeof PulsePerformance!=='undefined'&&PulsePerformance.playfield.update(now,state.playing,state.paused)){
   resize();
-  if(typeof BattleView!=='undefined')BattleView.resize();
  }
  const monitor=typeof PulsePerformance!=='undefined'&&state.playing,drawStarted=monitor?performance.now():0;g.clearRect(0,0,w,h);drawStageBackground(now);const active=state.playing||state.paused,t=active?songTime():0,travel=state.noteTravel||+$('speed').value,chartOffset=offset(),chartT=t-chartOffset,sprites=typeof PulseNoteSprites!=='undefined'?PulseNoteSprites.prepare(w,h,state.canvasDpr||1,state.palette):null,countdown=state.rewindTarget===undefined?0:Math.max(0,state.origin+state.rewindTarget/(state.playbackRate||1)-audibleContextTime());
  // Drawing follows the display timestamp, not variable callback dispatch delay.
@@ -242,14 +243,9 @@ function render(now){
    ?PulsePerformance.noteMotion.sample(now,t,state.presentationClock.wall,state.playbackRate||1)
    :t-Math.max(0,(state.presentationClock.wall-now)/1000)*(state.playbackRate||1)):t;
  if((!state.playing||ctx.state==='suspended')&&typeof PulsePerformance!=='undefined')PulsePerformance.noteMotion?.reset();
- for(let i=0;i<4;i++){const intensity=Math.max(0,1-(now-state.flashes[i])/200);if(state.pressed[i]||intensity>0)quad(i,.05,1,state.palette[i]+Math.round((.08+intensity*.15)*255).toString(16).padStart(2,'0'));quad(i,.99,1.025,state.palette[i],3);}
  const showNotes=active&&$('stageMessage').hidden&&t>=-(state.openingLead||0);
- const drawNote=n=>{if(n.result)return;const delta=n.time+chartOffset-frameT,p=1-delta/travel;if(!n.started&&p<0||n.time+n.duration+chartOffset<frameT-.2)return;const color=state.palette[n.lane],chord=n.chord&&state.chordGlow!==false;if(n.duration){const tail=Math.max(0,1-(n.time+n.duration+chartOffset-frameT)/travel);quad(n.lane,Math.max(tail,0),Math.min(p,1.07),color+(n.started?'bb':'88'),5);if(tail<=1.05){if(sprites){const at=point(n.lane,tail);sprites.cap(g,n.lane,at.x,at.y);}else{g.shadowColor=color;g.shadowBlur=14;quad(n.lane,tail-.009,tail+.009,'#fff9df',7);g.shadowBlur=0;}}}if(!n.started){if(sprites){const at=point(n.lane,p);sprites.head(g,n.lane,at.x,at.y,chord);return;}quad(n.lane,p-.037,p+.037,'#09101de6',3);g.shadowColor=chord?'#fff2b5':color;g.shadowBlur=chord?28:12;if(chord){quad(n.lane,p-.041,p+.041,'#fff2b566',2);quad(n.lane,p-.034,p+.034,'#fff7d9',4);}quad(n.lane,p-.03,p+.03,color,5);g.shadowBlur=0;quad(n.lane,p-.03,p-.02,'#ffffffbb',6);}};
+ drawPlayfield(state,g,now,frameT,chartOffset,travel,sprites,showNotes);
  if(active){
-  if(showNotes){
-   const visible=E.noteIndex(state.notes,frameT-chartOffset-.2);for(let i=visible;i<state.notes.length;i++){const n=state.notes[i];if(n.time>frameT-chartOffset+travel)break;if(!n.started)drawNote(n);}
-   for(const n of state.holds)if(n&&!n.result)drawNote(n);
-  }
   if(state.playing&&countdown<=0){
    for(const n of state.holds){if(!n||n.result)continue;if(state.pressed[n.lane]&&chartT>=n.time+n.duration){state.releaseUntil[n.lane]=now+650;judge(n,n.startGrade||'PERFECT');state.holds[n.lane]=null;}else if(!state.pressed[n.lane]&&ctx.currentTime-state.resumedAt>.3){judge(n,'MISS');state.holds[n.lane]=null;}if(!state.playing)break;}
    state.noteCursor=E.pendingIndex(state.notes,state.noteCursor||0);
@@ -260,7 +256,52 @@ function render(now){
   const countText=String(countdown>0?Math.max(1,Math.min(3,Math.ceil(countdown/practiceBeatDuration()-1e-9))):state.playing&&t<-(state.openingLead||0)?Math.min(state.openingCount||Infinity,Math.ceil((-(state.openingLead||0)-t)/(state.playbackRate||1))):'');if($('countdown').textContent!==countText)$('countdown').textContent=countText;if(state.rewindTarget!==undefined&&countdown<=0)delete state.rewindTarget;
  }
  
- drawHoldCues(now,active?chartT:0);drawHitEffects(now);if(typeof BattleView!=='undefined'&&typeof BattleMode!=='undefined'&&BattleMode.isRunning())BattleView.draw(BattleMode.playfieldTime()-(t-frameT),now,{travel,offset:chartOffset,colors:state.palette,chordGlow:state.chordGlow!==false,openingLead:state.openingLead||0,accuracy:state.judged?100*state.weight/state.judged:100});if(now>state.feedbackUntil&&$('feedback').textContent)$('feedback').textContent='';const progress=state.buffer?Math.max(0,Math.min(1,(active?t:state.position)/state.buffer.duration)):0;$('progressFill').style.transform='scaleX('+progress+')';const elapsed=fmt(active?t:state.position);if($('elapsed').textContent!==elapsed)$('elapsed').textContent=elapsed;if(state.hudDirty){state.hudDirty=false;updateHUD();}if(monitor)PulsePerformance.sample(now,t,performance.now()-drawStarted);requestAnimationFrame(render);}
+ drawHoldCues(now,active?chartT:0);drawHitEffects(now);
+ // Both sides use this display frame, geometry and sprite cache. Only the local chart is judged.
+ const peer=typeof BattleView!=='undefined'&&BattleView.frame(now,state.judged?100*state.weight/state.judged:100);
+ if(peer){
+  drawPlayfield(peer,peer.surface,now,frameT,chartOffset,travel,sprites,showNotes);
+  drawHoldCues(now,chartT,peer,peer.surface);
+  drawHitEffects(now,peer,peer.surface);
+ }
+ if(now>state.feedbackUntil&&$('feedback').textContent)$('feedback').textContent='';const progress=state.buffer?Math.max(0,Math.min(1,(active?t:state.position)/state.buffer.duration)):0;$('progressFill').style.transform='scaleX('+progress+')';const elapsed=fmt(active?t:state.position);if($('elapsed').textContent!==elapsed)$('elapsed').textContent=elapsed;if(state.hudDirty){state.hudDirty=false;updateHUD();}if(monitor)PulsePerformance.sample(now,t,performance.now()-drawStarted);requestAnimationFrame(render);}
+function drawPlayfield(field,g,now,frameT,chartOffset,travel,sprites,showNotes){
+ const rect=(lane,a,b,color,inset)=>quad(lane,a,b,color,inset,g);
+ const colors=state.palette;
+ for(let lane=0;lane<4;lane++){
+  const intensity=Math.max(0,Math.min(1,1-(now-field.flashes[lane])/200));
+  if(field.pressed[lane]||intensity>0)rect(lane,.05,1,colors[lane]+Math.round((.08+intensity*.15)*255).toString(16).padStart(2,'0'));
+  rect(lane,.99,1.025,colors[lane],3);
+ }
+ if(!showNotes)return;
+ function drawNote(n){
+  if(n.result)return;
+  const p=1-(n.time+chartOffset-frameT)/travel;
+  if(!n.started&&p<0||n.time+n.duration+chartOffset<frameT-.2)return;
+  const color=colors[n.lane],chord=n.chord&&state.chordGlow!==false;
+  if(n.duration){
+   const tail=Math.max(0,1-(n.time+n.duration+chartOffset-frameT)/travel);
+   rect(n.lane,tail,Math.min(p,1.07),color+(n.started?'bb':'88'),5);
+   if(tail<=1.05){
+    if(sprites){const at=point(n.lane,tail);sprites.cap(g,n.lane,at.x,at.y);}
+    else{g.shadowColor=color;g.shadowBlur=14;rect(n.lane,tail-.009,tail+.009,'#fff9df',7);g.shadowBlur=0;}
+   }
+  }
+  if(n.started)return;
+  if(sprites){const at=point(n.lane,p);sprites.head(g,n.lane,at.x,at.y,chord);return;}
+  rect(n.lane,p-.037,p+.037,'#09101de6',3);
+  g.shadowColor=chord?'#fff2b5':color;g.shadowBlur=chord?28:12;
+  if(chord){rect(n.lane,p-.041,p+.041,'#fff2b566',2);rect(n.lane,p-.034,p+.034,'#fff7d9',4);}
+  rect(n.lane,p-.03,p+.03,color,5);g.shadowBlur=0;rect(n.lane,p-.03,p-.02,'#ffffffbb',6);
+ }
+ const visible=E.noteIndex(field.notes,frameT-chartOffset-.2);
+ for(let i=visible;i<field.notes.length;i++){
+  const n=field.notes[i];
+  if(n.time>frameT-chartOffset+travel)break;
+  if(!n.started)drawNote(n);
+ }
+ for(const n of field.holds)if(n&&!n.result)drawNote(n);
+}
 function laneFromEvent(e){const r=canvas.getBoundingClientRect(),relative=(e.clientX-r.left-r.width*.045)/(r.width*.91);return Math.max(0,Math.min(3,Math.floor(relative*4)));}
 canvas.addEventListener('pointerdown',e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);const lane=laneFromEvent(e);state.pointers.set(e.pointerId,lane);press(lane);});function pointerUp(e){const lane=state.pointers.get(e.pointerId);if(lane!==undefined){state.pointers.delete(e.pointerId);if(![...state.pointers.values()].includes(lane))release(lane);}}canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',pointerUp);canvas.addEventListener('lostpointercapture',pointerUp);
 const keys=laneBindings.codes;

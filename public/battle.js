@@ -4,14 +4,14 @@ const BattleMode=(()=>{
  let link=null,isHost=false,hostId=null,seat=null,code='',model=null,pool=[],rules=null,prepared=null,loadKey='',session=0,seq=0,revision=0,lastRevision=-1,lastPeerAt=0,connectedAt=0,clockOffset=0,clockSamples=[],joined=false,roundLive=false,localDone=false,roundEndHandled=false,lastSend=0,lastPing=0,lastSnapshot=0,lastHits=0,lastVisual=0;
  let loop=null,loadingAbort=null,applyQueue=Promise.resolve(),warmingKey='';const pending=new Map(),seen=new Map(),reports=[],visualHits=[];
  const B=id=>document.getElementById(id),now=()=>Date.now()+(isHost?0:clockOffset),active=()=>!!link;
- function text(id,value){B(id).textContent=value;}
+ function text(id,value){const el=B(id);if(el.textContent!==value)el.textContent=value;}
  function send(type,data={},reliable=false,to=null){if(!link)return;const message={v:1,from:me.id,type,seq:++seq,...data,...(to?{to}:{}),reliable};link.send(message);if(reliable)pending.set(message.seq,{message,at:Date.now(),tries:0});}
  function publish(){if(!isHost||!model)return;model.revision=++revision;model.hostTime=Date.now();send('state',{model});render();}
  function statusBattle(message){text('battleStatus',message);}
  function safeName(value){return String(value||'Player').trim().slice(0,24)||'Player';}
  function summary(){return rules?{players:rules.players.map(p=>({...p,counts:{...p.counts},accuracy:R.accuracy(p)})),cursor:rules.cursor,total:rules.notes.length}:null;}
  function fail(message){if(!active())return;stopRound();if(loadingAbort)loadingAbort.abort();pending.clear();link.close();link=null;clearInterval(loop);loop=null;model={...(model||{}),phase:'error',error:message};if(B('battleLeaveDialog').open)B('battleLeaveDialog').close();if(!B('battleDialog').open)B('battleDialog').showModal();render();}
- async function open(){if(active()&&roundLive){pause();return;}if(state.playing||state.paused)stopToStudio();SongPreview.stop();if(!B('battleDialog').open)B('battleDialog').showModal();if(!active()){text('battleStatus','Create a room or enter your friend’s code. Both players use the same community chart.');B('battleName').value=localStorage.getItem('pulse-creator')||'Player';}render();}
+ async function open(){if(active()&&roundLive){pause();return;}if(state.playing||state.paused)stopToStudio();SongPreview.stop();if(!active()){text('battleStatus','Create a room or enter your friend’s code. Both players use the same community chart.');B('battleName').value=localStorage.getItem('pulse-creator')||'Player';}render();if(!B('battleDialog').open)B('battleDialog').showModal();}
  async function connectRoom(host){
   if(active())return;const ticket=++session;isHost=host;me.name=safeName(B('battleName').value);code=host?Array.from(crypto.getRandomValues(new Uint8Array(10)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):B('battleCodeInput').value.toUpperCase().replace(/\s/g,'');
   B('battleCreate').disabled=B('battleJoin').disabled=true;statusBattle(host?'Loading community charts…':'Connecting to your friend’s room…');
@@ -80,7 +80,7 @@ const BattleMode=(()=>{
  function applyModel(){
   if(model.phase==='loading')prepare();
   if(['countdown','playing'].includes(model.phase)&&!roundLive&&prepared?.key===variantKey())startRound();
-  if(['result','complete'].includes(model.phase)){stopRound();if(!B('battleDialog').open)B('battleDialog').showModal();}
+  if(['result','complete'].includes(model.phase))stopRound();
   render();
  }
  function receivePlayfield(message){if(!roundLive||message.variantKey!==variantKey()||typeof BattleView==='undefined')return;BattleView.receive(message);}
@@ -97,29 +97,89 @@ const BattleMode=(()=>{
   try{const data=await requestAPI('/api/songs?mine=0&q=');pool=data.songs.filter(s=>!s.incomplete);}catch{}
   if(!active()||!isHost||model.phase!=='picking')return;try{model.choices=R.options(pool,model.used,secureRandom);publish();}catch(error){fail(error.message);}
  }
- function finishRound(){if(roundEndHandled||!rules||rules.status!=='finished')return;roundEndHandled=true;model.stats=summary();model.results.push({round:model.round,song:model.selected.title,winner:rules.winner,reason:rules.reason,players:summary().players});model.used.push(model.selected.id);model.next=[false,false];model.phase=model.round===3?'complete':'result';stopRound();publish();if(!B('battleDialog').open)B('battleDialog').showModal();}
+ function finishRound(){if(roundEndHandled||!rules||rules.status!=='finished')return;roundEndHandled=true;model.stats=summary();model.results.push({round:model.round,song:model.selected.title,winner:rules.winner,reason:rules.reason,players:model.stats.players});model.used.push(model.selected.id);model.next=[false,false];model.phase=model.round===3?'complete':'result';stopRound();publish();}
  function tick(){if(!link)return;const time=Date.now();for(const [key,item] of pending){if(time-item.at>500){if(++item.tries>20){fail('The other player stopped responding. The match was stopped.');return;}item.at=time;link.send(item.message);}}
   if(!isHost&&!joined&&time-lastSend>1000){lastSend=time;send('hello',{name:me.name});}
   if(!isHost&&joined&&time-lastPing>1000){lastPing=time;send('ping',{sent:time},false,hostId);}
   if((joined&&!isHost||model?.players?.[1])&&lastPeerAt&&time-lastPeerAt>20000&&!['complete','error'].includes(model?.phase)){fail('Your opponent disconnected. This match was stopped.');return;}
   if(!isHost&&!joined&&time-connectedAt>15000){fail('No host responded to this room code. Check the code and ask your friend to keep their room open.');return;}
-  if(roundLive&&time-lastVisual>=80){lastVisual=time;send('playfield',{variantKey:variantKey(),pressed:[0,1,2,3].map(lane=>!!state.pressed?.[lane]),holds:[0,1,2,3].map(lane=>{const note=state.holds?.[lane];return note&&!note.result&&Number.isInteger(note.battleIndex)?note.battleIndex:null;}),hits:visualHits.slice()},false,isHost?model.players[1]?.id:hostId);}
+  if(roundLive&&time-lastVisual>=80){lastVisual=time;send('playfield',{variantKey:variantKey(),combo:state.combo,pressed:[0,1,2,3].map(lane=>!!state.pressed?.[lane]),holds:[0,1,2,3].map(lane=>{const note=state.holds?.[lane];return note&&!note.result&&Number.isInteger(note.battleIndex)?note.battleIndex:null;}),hits:visualHits.slice()},false,isHost?model.players[1]?.id:hostId);}
   if(roundLive&&reports.length&&time-lastHits>=120){lastHits=time;const hits=reports.splice(0,64);action('hits',{hits});}
   if(isHost&&rules&&['countdown','playing'].includes(model.phase)){const elapsed=(time-model.startAt)/1000;if(elapsed>=0)model.phase='playing';const cursor=rules.cursor;R.advance(rules,elapsed,RhythmEngine);model.stats=summary();if(rules.cursor!==cursor&&time-lastSnapshot>=120&&rules.status!=='finished'){lastSnapshot=time;publish();}if(rules.status==='finished'){finishRound();return;}}
   if(isHost&&time-lastSnapshot>700){lastSnapshot=time;publish();}
  }
+ function renderResults(){
+  const dialog=B('battleDialog'),next=B('battleNext'),leave=B('battleResultLeave');
+  const complete=model.phase==='complete',forfeit=model.forfeitWinner!==undefined;
+  const result=forfeit?null:model.results.at(-1);
+  const winner=forfeit?model.forfeitWinner:result.winner;
+  const key=[session,model.round,model.phase,winner].join(':');
+  if(!complete){
+   next.disabled=!!model.next[seat];
+   text('battleNext',next.disabled?'Waiting for opponent…':'Choose song for round '+(model.round+1));
+  }
+  // The host keeps publishing while both players read the screen. Preserve focus and history.
+  if(dialog.dataset.resultKey!==key){
+   dialog.dataset.resultKey=key;
+   dialog.dataset.winner=winner===null?'draw':winner===seat?'local':'remote';
+   SongPreview.stop();
+   if(B('battleLeaveDialog').open)B('battleLeaveDialog').close();
+   const name=i=>model.players[i].name;
+   const winningName=i=>name(0)!==name(1)?name(i)+' wins':i===seat?'You win':'Opponent wins';
+   const wins=[0,0];
+   const rows=B('battleResultRows');rows.replaceChildren();
+   for(const r of model.results){
+    if(r.winner!==null)wins[r.winner]++;
+    const row=document.createElement('p');
+    const scores=[seat,1-seat].map(i=>r.players[i].accuracy.toFixed(2)+'%').join(' / ');
+    row.textContent='Round '+r.round+' · '+r.song+' · '+(r.winner===null?'Draw':winningName(r.winner))+' · '+scores;
+    rows.append(row);
+   }
+   B('battleHistory').open=false;
+   B('battleHistory').hidden=!model.results.length;
+   const reason=result?.reason==='knockout'?(winner===null?'Double knockout':'Knockout'):(winner===null?'Equal accuracy':'Higher accuracy');
+   text('battleOutcome',forfeit?'Match over · Forfeit':'Round '+result.round+' / 3 · '+reason);
+   text('battleWinner',winner===null?'Round drawn':winningName(winner)+(complete&&!forfeit?' round 3!':'!'));
+   text('battleResultSong',forfeit?model.error:result.song);
+   text('battleScoreLabel',forfeit?'Round wins':complete?'Final score':'Match score');
+   text('battleScoreline',wins[seat]+' — '+wins[1-seat]);
+   for(const [side,i] of [['Local',seat],['Remote',1-seat]]){
+    const prefix='battle'+side+'Result',player=result?.players[i];
+    text(prefix+'Name',name(i));
+    B(prefix+'Accuracy').hidden=B(prefix+'Life').hidden=!player;
+    if(player){
+     text(prefix+'Accuracy',player.accuracy.toFixed(2)+'%');
+     text(prefix+'Life',player.health+(player.health===1?' life':' lives'));
+    }
+   }
+   if(complete&&!forfeit){
+    const match=R.matchWinner(model.results);
+    statusBattle(match.winner===null?'Match drawn.':winningName(match.winner)+' the match!');
+   }else statusBattle('');
+   leave.className=complete?'primary':'secondary';
+   leave.textContent=complete?'Return to menu':'Leave battle';
+   if(!dialog.open)dialog.showModal();
+   dialog.scrollTop=0;
+   (complete?leave:next).focus?.({preventScroll:true});
+  }
+ }
  function render(){
-  const connected=active();B('battleSetup').hidden=connected;B('battleRoom').hidden=!connected&&model?.phase!=='error';B('battleCreate').disabled=B('battleJoin').disabled=connected;
+  const connected=active(),results=connected&&['result','complete'].includes(model?.phase);
+  B('battleDialog').dataset.screen=results?'result':'lobby';
+  B('battleLobby').hidden=results;
+  B('battleResults').hidden=B('battleResultActions').hidden=!results;
+  if(!results){delete B('battleDialog').dataset.resultKey;delete B('battleDialog').dataset.winner;}
+  B('battleSetup').hidden=connected;B('battleRoom').hidden=!connected&&model?.phase!=='error';B('battleCreate').disabled=B('battleJoin').disabled=connected;
   if(!connected&&model?.phase==='error'){statusBattle(model.error);B('battleChoices').replaceChildren();B('battleReady').hidden=true;B('battleReload').hidden=true;B('battleNext').hidden=true;return;}
   if(!connected)return;text('battleRoomCode',code);text('battleRoundLabel','ROUND '+(model?.round||1)+' / 3');text('battlePlayers',(model?.players?.[0]?.name||'Host')+'  vs  '+(model?.players?.[1]?.name||'Waiting for a friend…'));
-  const phase=model?.phase||'joining';B('battleDifficulty').value=model?.difficulty||'original';B('battleDifficulty').disabled=!isHost||!['lobby','picking','loading'].includes(phase);B('battleSelected').hidden=phase!=='loading';B('battleReady').hidden=phase!=='loading';B('battleReload').hidden=phase!=='loading';B('battleNext').hidden=phase!=='result';B('battleChoices').hidden=!['picking','lobby'].includes(phase);B('battleResults').hidden=!['result','complete'].includes(phase);
+  const phase=model?.phase||'joining';B('battleDifficulty').value=model?.difficulty||'original';B('battleDifficulty').disabled=!isHost||!['lobby','picking','loading'].includes(phase);B('battleSelected').hidden=phase!=='loading';B('battleReady').hidden=phase!=='loading';B('battleReload').hidden=phase!=='loading';B('battleNext').hidden=phase!=='result';B('battleChoices').hidden=!['picking','lobby'].includes(phase);
   if(['picking','lobby'].includes(phase)){
    statusBattle(phase==='lobby'?'Share the code or invite link. The host must keep this page open.':'Pick one of four community charts. Matching votes win; different votes are randomly tie-broken.');
    const key=JSON.stringify([model.choices.map(s=>s.id),model.votes,phase]);if(B('battleChoices').dataset.key!==key){SongPreview.stop();B('battleChoices').dataset.key=key;B('battleChoices').replaceChildren();for(const song of model.choices){const card=document.createElement('div');card.className='song-card battle-choice';const detail=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small'),actions=document.createElement('div'),pick=document.createElement('button');title.textContent=song.title;meta.textContent=song.difficulty+' · '+fmt(song.duration)+' · '+song.noteCount+' notes';detail.append(title,meta);actions.className='song-actions';pick.className='secondary';pick.textContent=model.votes[seat]===song.id?'✓ Your pick':model.votes.some(v=>v===song.id)?'Opponent’s pick · Choose':'Choose chart';pick.disabled=phase!=='picking'||!!model.votes[seat];pick.onclick=()=>action('vote',{songId:song.id});actions.append(pick);card.append(detail,actions);B('battleChoices').append(card);SongPreview.selectable(card,pick);SongPreview.attach(card,async signal=>{const get=async asset=>{const response=await libraryFetch('/api/songs/'+encodeURIComponent(song.id)+'/'+asset,{signal});if(!response.ok)throw Error('Preview unavailable.');return response.blob();};return {audio:await get('audio'),duration:song.duration};});}}
   }else if(phase==='loading'){
    const clockReady=isHost||clockSamples.length>0;B('battleReady').disabled=!prepared?.hash||!!model.ready[seat]||!clockReady||warmingKey===session+':'+prepared?.key;B('battleReady').textContent=model.ready[seat]?'✓ Ready · waiting for opponent':'Ready for round '+model.round;text('battleSelected',model.selected.title);statusBattle(model.error||prepared?.error||(prepared?.hash?(clockReady?'Chart loaded. Click Ready to enable audio. Both players must be ready.':'Synchronizing the start clock…'):'Loading the same chart and background for both players…'));
   }else if(['result','complete'].includes(phase)){
-   SongPreview.stop();const wins=model.results.reduce((a,r)=>{if(r.winner===0||r.winner===1)a[r.winner]++;return a;},[0,0]);text('battleScoreline',model.players[0].name+' '+wins[0]+' — '+wins[1]+' '+model.players[1].name);B('battleResultRows').replaceChildren();for(const result of model.results){const row=document.createElement('p');row.textContent='Round '+result.round+' · '+result.song+' · '+(result.winner===null?'Draw':model.players[result.winner].name+' wins')+' · '+result.players.map(p=>p.accuracy.toFixed(2)+'%').join(' / ');B('battleResultRows').append(row);}if(phase==='complete'){const winner=model.forfeitWinner!==undefined?model.forfeitWinner:model.results.length===3?R.matchWinner(model.results).winner:null;statusBattle(model.error||(winner===null?'Match drawn.':model.players[winner].name+' wins the match!'));}else{const result=model.results.at(-1);statusBattle((result.reason==='knockout'?'Knockout! ':'Song complete. ')+(result.winner===null?'Round drawn.':model.players[result.winner].name+' wins this round.'));B('battleNext').disabled=!!model.next[seat];B('battleNext').textContent=model.next[seat]?'Waiting for opponent…':'Choose song for round '+(model.round+1);}
+   renderResults();
   }
   if(model.stats&&seat!==null){const self=model.stats.players[seat],other=model.stats.players[1-seat];state.maxHealth=R.MAX_LIFE;state.health=self.health;updateHUD();text('battleHudRound','BATTLE · ROUND '+model.round+' / 3');text('battleOpponent',model.players[1-seat]?.name||'Opponent');B('battleOpponentLife').style.width=(other.health/R.MAX_LIFE*100)+'%';text('battleOpponentStats',other.health+' LIFE · '+other.accuracy.toFixed(2)+'%');text('battleSelfStats',self.health+' LIFE · '+self.accuracy.toFixed(2)+'%');if(typeof BattleView!=='undefined')BattleView.updateStats(self,other);}
  }
@@ -128,7 +188,7 @@ const BattleMode=(()=>{
   if(link){if(isHost&&model.players[1]&&!['complete','error'].includes(model.phase)){model.phase='complete';model.forfeitWinner=1;model.error=me.name+' left the match.';publish();}else if(!isHost)send('forfeit',{round:model?.round},false,hostId);const old=link;link=null;setTimeout(()=>old.close(),200);}
   session++;clearInterval(loop);loop=null;if(loadingAbort)loadingAbort.abort();stopRound();pending.clear();prepared=null;loadKey='';rules=null;model=null;joined=false;hostId=null;seat=null;SongPreview.stop();if(B('battleDialog').open)B('battleDialog').close();if(B('battleLeaveDialog').open)B('battleLeaveDialog').close();stopToStudio();updateMeta();B('battleHud').hidden=true;status('Back to solo play.');
  }
- B('battleDifficulty').onchange=()=>{if(isHost)action('difficulty',{difficulty:B('battleDifficulty').value});};B('battleBtn').onclick=open;B('battleCreate').onclick=()=>connectRoom(true);B('battleJoin').onclick=()=>connectRoom(false);B('battleReady').onclick=ready;B('battleReload').onclick=()=>{if(model?.ready[seat])return;prepare(true);};B('battleNext').onclick=()=>action('next');B('battleLeave').onclick=leave;B('battleForfeit').onclick=leave;B('battleContinue').onclick=()=>B('battleLeaveDialog').close();B('battleDialog').addEventListener('cancel',event=>{if(active()){event.preventDefault();if(roundLive)pause();else leave();}});B('battleCopy').onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+location.pathname+'?battle='+code);statusBattle('Invite link copied. Send it to your opponent.');}catch{statusBattle('Share room code '+code+' with your opponent.');}};
+ B('battleDifficulty').onchange=()=>{if(isHost)action('difficulty',{difficulty:B('battleDifficulty').value});};B('battleBtn').onclick=open;B('battleCreate').onclick=()=>connectRoom(true);B('battleJoin').onclick=()=>connectRoom(false);B('battleReady').onclick=ready;B('battleReload').onclick=()=>{if(model?.ready[seat])return;prepare(true);};B('battleNext').onclick=()=>action('next');B('battleLeave').onclick=B('battleResultLeave').onclick=leave;B('battleForfeit').onclick=leave;B('battleContinue').onclick=()=>B('battleLeaveDialog').close();B('battleDialog').addEventListener('cancel',event=>{if(active()){event.preventDefault();if(roundLive)pause();else leave();}});B('battleCopy').onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+location.pathname+'?battle='+code);statusBattle('Invite link copied. Send it to your opponent.');}catch{statusBattle('Share room code '+code+' with your opponent.');}};
  const invite=new URLSearchParams(location.search).get('battle');if(invite){B('battleCodeInput').value=invite.toUpperCase().slice(0,10);open();}
- return {active,isRunning:()=>roundLive,onJudge,localEnded,pause,leave,playfieldTime:()=>roundLive?(now()-model.startAt)/1000:songTime()};
+ return {active,isRunning:()=>roundLive,onJudge,localEnded,pause,leave};
 })();

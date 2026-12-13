@@ -15,11 +15,73 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));async function drai
   assert.equal(host.visual.begins,round);assert.equal(guest.visual.begins,round);assert.equal(host.visual.names.opponentName,'Guest');assert.equal(guest.visual.names.opponentName,'Host');const beforeHost=host.visual.packets.length,beforeGuest=guest.visual.packets.length;host.state.pressed=[true,false,false,false];host.state.holds=[host.state.notes[0],null,null,null];const start=host.state.origin;await advance(start-time);assert(guest.visual.packets.some(p=>p.pressed[0]&&p.holds[0]===0),'Opponent sees held keys and active note index');host.state.pressed.fill(false);host.state.holds.fill(null);assert(host.visual.packets.length>beforeHost&&guest.visual.packets.length>beforeGuest,'Both players receive the other playfield');
   for(let i=0;i<notes.length;i++){
    await advance(start+(notes[i].time+.02)*1000-time);
-   const a=round===2?'GREAT':'PERFECT',b=round===1&&i===0?'MISS':round===3?'GOOD':'PERFECT';host.c.battle.onJudge(host.state.notes[i],a);guest.c.battle.onJudge(guest.state.notes[i],b);await advance(130);
+   const a=round===3?'GREAT':'PERFECT',b=round===1&&i===0?'MISS':round===2?'GOOD':'PERFECT';host.c.battle.onJudge(host.state.notes[i],a);guest.c.battle.onJudge(guest.state.notes[i],b);await advance(130);
    if(round===1&&i===0){await advance(60);assert(host.visual.packets.some(p=>p.hits.some(h=>h.index===0&&h.grade==='MISS')),'Host sees actual opponent misses');assert(guest.visual.packets.some(p=>p.hits.some(h=>h.index===0&&h.grade==='PERFECT')),'Guest sees actual host hits');}
   }
+  if(round===1){guest.c.battle.pause();assert(guest.$('battleLeaveDialog').open);}
   await advance(start+1900-time);await advance(60);assert(!host.c.battle.isRunning());assert(!guest.c.battle.isRunning());assert.equal(host.visual.ends,round);assert.equal(guest.visual.ends,round);assert.equal(host.$('battleResultRows').children.length,round);assert.equal(guest.$('battleResultRows').children.length,round);if(round===1){assert.equal(guest.state.health,8.6,'One-sided Battle miss costs two lives, then three Perfects replenish 0.6');assert(host.visual.stats.some(([self,other])=>self===10&&other===8.6));assert(guest.visual.stats.some(([self,other])=>self===8.6&&other===10),'Middle life bars preserve local/opponent sides');}assert(host.$('battleDialog').open&&guest.$('battleDialog').open);
-  if(round<3){host.$('battleNext').onclick();await drain();guest.$('battleNext').onclick();await drain();assert.equal(host.$('battleChoices').children.length,4);assert.equal(guest.$('battleChoices').children.length,4);assert.equal(host.$('battleRoundLabel').textContent,'ROUND '+(round+1)+' / 3');}
+  for(const client of [host,guest]){
+   const $=client.$;
+   assert(!$('battleLeaveDialog').open&&$('battleLobby').hidden&&!$('battleResults').hidden);
+   assert.equal($('battleDialog').dataset.screen,'result');
+   assert.equal($('battleWinner').textContent,round===3?'Guest wins round 3!':'Host wins!');
+   assert.equal($('battleOutcome').textContent,'Round '+round+' / 3 · Higher accuracy');
+   assert.equal($('battleLocalResultName').textContent,client===host?'Host':'Guest');
+   assert.equal($('battleRemoteResultName').textContent,client===host?'Guest':'Host');
+   assert.equal($('battleNext').hidden,round===3);
+   assert.equal($('battleDialog').dataset.winner,(round===3)===(client===guest)?'local':'remote');
+  }
+  if(round===1){
+   assert.equal(guest.$('battleLocalResultLife').textContent,'8.6 lives');
+   assert.equal(host.$('battleRemoteResultAccuracy').textContent,'75.00%');
+   assert.equal(guest.$('battleScoreline').textContent,'0 — 1');
+  }
+  if(round<3){
+   const row=guest.$('battleResultRows').children[0];guest.$('battleHistory').open=true;
+   host.$('battleNext').onclick();await advance(800);
+   assert(host.$('battleNext').disabled);assert(!guest.$('battleNext').disabled);
+   assert.equal(host.$('battleNext').textContent,'Waiting for opponent…');
+   assert(guest.$('battleHistory').open);
+   assert.equal(row,guest.$('battleResultRows').children[0],'Broadcasts preserve the result screen');
+   guest.$('battleNext').onclick();await drain();
+   assert(!guest.$('battleLobby').hidden&&guest.$('battleResults').hidden);
+   assert.equal(host.$('battleChoices').children.length,4);assert.equal(guest.$('battleChoices').children.length,4);assert.equal(host.$('battleRoundLabel').textContent,'ROUND '+(round+1)+' / 3');}
  }
- assert.match(host.$('battleStatus').textContent,/Host wins the match/);assert.match(guest.$('battleStatus').textContent,/Host wins the match/);assert.match(host.$('battleScoreline').textContent,/2 — 1/);guest.c.battle.leave();await drain();assert.match(host.$('battleStatus').textContent,/Host wins the match/,'Leaving a completed match cannot replace its result with a forfeit');host.c.battle.leave();assert(!host.c.battle.active());assert(!guest.c.battle.active());assert(!host.state.playing&&!guest.state.playing);
+ assert.match(host.$('battleStatus').textContent,/Host wins the match/);assert.match(guest.$('battleStatus').textContent,/Host wins the match/);assert.match(host.$('battleScoreline').textContent,/2 — 1/);assert.equal(guest.$('battleScoreline').textContent,'1 — 2');guest.$('battleResultLeave').onclick();await drain();assert.match(host.$('battleStatus').textContent,/Host wins the match/,'Leaving a completed match cannot replace its result with a forfeit');host.c.battle.leave();assert(!host.c.battle.active());assert(!guest.c.battle.active());assert(!host.state.playing&&!guest.state.playing);
+ // Play a second match with identical names. Round one is a knockout, then a draw
+ // and an opposite knockout. The match is drawn even though the last round was won.
+ notes.splice(0,notes.length,...Array.from({length:10},(_,i)=>({time:.2+i*.11,lane:i%4,duration:0})));
+ const a=browser('Player'),b=browser('Player');
+ async function join(){
+  await a.$('battleCreate').onclick();await drain();
+  b.$('battleCodeInput').value=a.$('battleRoomCode').textContent;await b.$('battleJoin').onclick();await advance(1100);
+ }
+ async function start(){
+  for(const c of [a,b]){c.$('battleChoices').children[0].children[1].children[0].onclick();await drain();}
+  for(let i=0;i<200&&(a.$('battleReady').disabled||b.$('battleReady').disabled);i++)await advance(50);
+  for(const c of [a,b]){assert(!c.$('battleReady').disabled);await c.$('battleReady').onclick();await drain();}
+  await advance(a.state.origin-time);assert(a.c.battle.isRunning()&&b.c.battle.isRunning());
+ }
+ await join();
+ for(let r=1;r<=3;r++){
+  await start();
+  for(let i=0;i<notes.length&&a.c.battle.isRunning();i++){
+   await advance(a.state.origin+(notes[i].time+.01)*1000-time);
+   a.c.battle.onJudge(a.state.notes[i],r===1?'PERFECT':'MISS');
+   b.c.battle.onJudge(b.state.notes[i],r===3?'PERFECT':'MISS');
+   await advance(55);await advance(40);
+  }
+  await advance(600);await advance(60);
+  assert.equal(a.$('battleWinner').textContent,['You win!','Round drawn','Opponent wins round 3!'][r-1]);
+  assert.equal(b.$('battleWinner').textContent,['Opponent wins!','Round drawn','You win round 3!'][r-1]);
+  assert.equal(a.$('battleOutcome').textContent,'Round '+r+' / 3 · '+(r===2?'Double knockout':'Knockout'));
+  if(r<3){a.$('battleNext').onclick();b.$('battleNext').onclick();await drain();}
+ }
+ assert.equal(a.$('battleStatus').textContent,'Match drawn.');assert.equal(b.$('battleStatus').textContent,'Match drawn.');
+ a.c.battle.leave();b.c.battle.leave();await drain();
+ await join();await start();b.c.battle.leave();await drain();
+ assert.equal(a.$('battleOutcome').textContent,'Match over · Forfeit');
+ assert.equal(a.$('battleWinner').textContent,'You win!');
+ assert(a.$('battleHistory').hidden&&a.$('battleNext').hidden&&a.$('battleLocalResultLife').hidden);
+ a.$('battleResultLeave').onclick();await drain();
  console.log('PASS: two simulated browsers join, reject a third player, vote/load matching charts, synchronize starts, apply cross-player damage, repick all three rounds, agree on match winner and leave cleanly.');})();
