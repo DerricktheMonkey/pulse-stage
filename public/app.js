@@ -144,7 +144,7 @@ async function prepareLevelStart(){
  if(media===state.media&&media)samplePalette();
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
  if(typeof resize==='function')resize();
- if(typeof PulseNoteSprites!=='undefined'){PulseNoteSprites.prepare(w,h,state.canvasDpr||1,state.palette);PulseNoteSprites.effects?.prepare(state.palette);await Promise.all([PulseNoteSprites.warm?.(w,h,state.canvasDpr||1,state.palette),PulseNoteSprites.effects?.warm?.(state.palette)]);}
+ if(typeof PulseNoteSprites!=='undefined'){const crisp=($('speed').value/trainingPlaybackRate())<=.5;PulseNoteSprites.prepare(w,h,state.canvasDpr||1,state.palette,crisp,state.canvasDprY||state.canvasDpr||1);PulseNoteSprites.effects?.prepare(state.palette);await Promise.all([PulseNoteSprites.warm?.(w,h,state.canvasDpr||1,state.palette,crisp,state.canvasDprY||state.canvasDpr||1),PulseNoteSprites.effects?.warm?.(state.palette)]);}
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 }
 async function begin(){
@@ -220,10 +220,10 @@ function resize(){
  const scale=typeof PulsePerformance==='undefined'?dpr:PulsePerformance.playfield.pixelRatio(w,h,dpr,movingBackground);
  const width=Math.round(w*scale),height=Math.round(h*scale);
  if(typeof BattleView!=='undefined')BattleView.resize(width,height,w,h);
- if(canvas.width===width&&canvas.height===height&&state.canvasDpr===dpr)return;
+ if(canvas.width===width&&canvas.height===height&&state.canvasDpr===width/w&&state.canvasDprY===height/h)return;
  canvas.width=width;canvas.height=height;
  // Keep the warmed note textures across a resolution change.
- state.canvasDpr=dpr;g.setTransform(width/w,0,0,height/h,0,0);
+ state.canvasDpr=width/w;state.canvasDprY=height/h;g.setTransform(state.canvasDpr,0,0,state.canvasDprY,0,0);
  if(!state.playing&&!state.paused)drawEditor();
 }new ResizeObserver(resize).observe(canvas);
 function point(lane,p){const width=w*.91;return {x:w/2+(lane/4-.5)*width,y:28+(h-70)*p};}
@@ -235,7 +235,7 @@ function render(now){
  if(typeof PulsePerformance!=='undefined'&&PulsePerformance.playfield.update(now,state.playing,state.paused)){
   resize();
  }
- const monitor=typeof PulsePerformance!=='undefined'&&state.playing,drawStarted=monitor?performance.now():0;g.clearRect(0,0,w,h);drawStageBackground(now);const active=state.playing||state.paused,t=active?songTime():0,travel=state.noteTravel||+$('speed').value,chartOffset=offset(),chartT=t-chartOffset,sprites=typeof PulseNoteSprites!=='undefined'?PulseNoteSprites.prepare(w,h,state.canvasDpr||1,state.palette):null,countdown=state.rewindTarget===undefined?0:Math.max(0,state.origin+state.rewindTarget/(state.playbackRate||1)-audibleContextTime());
+ const monitor=typeof PulsePerformance!=='undefined'&&state.playing,drawStarted=monitor?performance.now():0;g.clearRect(0,0,w,h);drawStageBackground(now);const active=state.playing||state.paused,t=active?songTime():0,travel=state.noteTravel||+$('speed').value,chartOffset=offset(),chartT=t-chartOffset,sprites=typeof PulseNoteSprites!=='undefined'?PulseNoteSprites.prepare(w,h,state.canvasDpr||1,state.palette,travel/(state.playbackRate||1)<=.5,state.canvasDprY||state.canvasDpr||1):null,countdown=state.rewindTarget===undefined?0:Math.max(0,state.origin+state.rewindTarget/(state.playbackRate||1)-audibleContextTime());
  // Drawing follows the display timestamp, not variable callback dispatch delay.
  // Keep chartT on the audio clock for all hit/miss and hold judgments.
  const frameT=state.playing&&state.presentationClock?Math.max(state.rewindTarget??-Infinity,
@@ -284,13 +284,13 @@ function drawPlayfield(field,g,now,frameT,chartOffset,travel,sprites,showNotes){
    rect(n.lane,tail,Math.min(p,1.07),color+(n.started?'bb':'88'),5);
    if(tail<=1.05){
     if(sprites){const at=point(n.lane,tail);sprites.cap(g,n.lane,at.x,at.y);}
-    else{g.shadowColor=color;g.shadowBlur=14;rect(n.lane,tail-.009,tail+.009,'#fff9df',7);g.shadowBlur=0;}
+    else{g.shadowColor=color;g.shadowBlur=travel/(state.playbackRate||1)<=.5?0:14;rect(n.lane,tail-.009,tail+.009,'#fff9df',7);g.shadowBlur=0;}
    }
   }
   if(n.started)return;
   if(sprites){const at=point(n.lane,p);sprites.head(g,n.lane,at.x,at.y,chord);return;}
   rect(n.lane,p-.037,p+.037,'#09101de6',3);
-  g.shadowColor=chord?'#fff2b5':color;g.shadowBlur=chord?28:12;
+  g.shadowColor=chord?'#fff2b5':color;g.shadowBlur=travel/(state.playbackRate||1)<=.5?0:chord?28:12;
   if(chord){rect(n.lane,p-.041,p+.041,'#fff2b566',2);rect(n.lane,p-.034,p+.034,'#fff7d9',4);}
   rect(n.lane,p-.03,p+.03,color,5);g.shadowBlur=0;rect(n.lane,p-.03,p-.02,'#ffffffbb',6);
  }
