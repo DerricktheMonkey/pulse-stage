@@ -7,6 +7,16 @@ function createCache(doc,bitmapFactory=typeof root.createImageBitmap==='function
   for(const bitmap of bitmaps)bitmap.close?.();bitmaps=[];textures=[];warmKey='';warming=null;
   for(const canvas of owned){canvas.width=1;canvas.height=1;}owned=[];key='';current=null;
   const laneWidth=width*.91/4,laneHeight=height-70,pad=56,heads=new Map(),caps=new Map();
+  // Fast notes use opaque, fixed-size rectangles instead of padded textures.
+  // Snap the center once and use integer edge offsets to prevent size shimmer.
+  if(crisp){
+   const rect=(a,b,inset,color)=>({left:Math.round((-laneWidth/2+inset)*dpr),right:Math.round((laneWidth/2-inset)*dpr),top:Math.round(a*laneHeight*dprY),bottom:Math.round(b*laneHeight*dprY),color});
+   const dark=rect(-.037,.037,3,'#09101d'),highlight=rect(-.03,-.02,6,'#ffffff'),outline=rect(-.041,.041,2,'#fff2b5'),gold=rect(-.034,.034,4,'#fff7d9'),cap=rect(-.009,.009,7,'#fff9df');
+   const fills=palette.map(color=>rect(-.03,.03,5,color));
+   const paint=(g,r,x,y)=>{g.fillStyle=r.color;g.fillRect((x+r.left)/dpr,(y+r.top)/dprY,Math.max(1,r.right-r.left)/dpr,Math.max(1,r.bottom-r.top)/dprY);};
+   current={head(g,lane,x,y,chord){const px=Math.round(x*dpr),py=Math.round(y*dprY);if(chord){paint(g,outline,px,py);paint(g,gold,px,py);}else paint(g,dark,px,py);paint(g,fills[lane],px,py);paint(g,highlight,px,py);},cap(g,lane,x,y){paint(g,cap,Math.round(x*dpr),Math.round(y*dprY));}};
+   key=signature;return current;
+  }
   function fail(){for(const canvas of owned){canvas.width=1;canvas.height=1;}owned=[];key=signature;return null;}
   function image(halfHeight,paint){
    const width=laneWidth+pad*2,height=halfHeight*2+pad*2,center=pad+halfHeight,canvas=doc.createElement('canvas');canvas.width=Math.ceil(width*dpr);canvas.height=Math.ceil(height*dprY);owned.push(canvas);
@@ -15,15 +25,14 @@ function createCache(doc,bitmapFactory=typeof root.createImageBitmap==='function
    const sprite={canvas,width:canvas.width/dpr,height:canvas.height/dprY,center};textures.push(sprite);return sprite;
   }
   for(const color of new Set(palette)){
-   for(const chord of [false,true]){const sprite=image(.041*laneHeight,(g,rect)=>{rect(-.037,.037,'#09101de6',3);g.shadowColor=chord?'#fff2b5':color;g.shadowBlur=crisp?0:chord?28:12;if(chord){rect(-.041,.041,'#fff2b566',2);rect(-.034,.034,'#fff7d9',4);}rect(-.03,.03,color,5);g.shadowBlur=0;rect(-.03,-.02,'#ffffffbb',6);});if(!sprite)return fail();heads.set(color+'|'+chord,sprite);}
-   const cap=image(.009*laneHeight,(g,rect)=>{g.shadowColor=color;g.shadowBlur=crisp?0:14;rect(-.009,.009,'#fff9df',7);g.shadowBlur=0;});if(!cap)return fail();caps.set(color,cap);
+   for(const chord of [false,true]){const sprite=image(.041*laneHeight,(g,rect)=>{rect(-.037,.037,'#09101de6',3);g.shadowColor=chord?'#fff2b5':color;g.shadowBlur=chord?28:12;if(chord){rect(-.041,.041,'#fff2b566',2);rect(-.034,.034,'#fff7d9',4);}rect(-.03,.03,color,5);g.shadowBlur=0;rect(-.03,-.02,'#ffffffbb',6);});if(!sprite)return fail();heads.set(color+'|'+chord,sprite);}
+   const cap=image(.009*laneHeight,(g,rect)=>{g.shadowColor=color;g.shadowBlur=14;rect(-.009,.009,'#fff9df',7);g.shadowBlur=0;});if(!cap)return fail();caps.set(color,cap);
   }
-  // Align fast-moving textures to backing-store pixels so the browser does not blend adjacent rows on every frame.
-  const draw=(context,sprite,x,y)=>{const left=x-pad,top=y-sprite.center;context.drawImage(sprite.bitmap||sprite.canvas,crisp?Math.round(left*dpr)/dpr:left,crisp?Math.round(top*dprY)/dprY:top,sprite.width,sprite.height);};
+  const draw=(context,sprite,x,y)=>{context.drawImage(sprite.bitmap||sprite.canvas,x-pad,y-sprite.center,sprite.width,sprite.height);};
   current={head(context,lane,x,y,chord){draw(context,heads.get(palette[lane]+'|'+!!chord),x,y);},cap(context,lane,x,y){draw(context,caps.get(palette[lane]),x,y);}};key=signature;return current;
  }
  function warm(width,height,dpr,palette,crisp=false,dprY=dpr){
-  const prepared=prepare(width,height,dpr,palette,crisp,dprY);if(!prepared||!bitmapFactory)return Promise.resolve(prepared);
+  const prepared=prepare(width,height,dpr,palette,crisp,dprY);if(!prepared||crisp||!bitmapFactory)return Promise.resolve(prepared);
   const ticket=key;if(warmKey===ticket)return warming;warmKey=ticket;
   warming=Promise.all(textures.map(async sprite=>{try{const bitmap=await bitmapFactory(sprite.canvas);if(key===ticket){sprite.bitmap=bitmap;bitmaps.push(bitmap);}else bitmap.close?.();}catch{}})).then(()=>prepared);return warming;
  }

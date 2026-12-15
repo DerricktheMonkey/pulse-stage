@@ -10,16 +10,25 @@ const app=fs.readFileSync('public/app.js','utf8'),notes=Array.from({length:12},(
 function render(cached){let blurPasses=0,images=0;const els=new Map(),$=id=>{if(!els.has(id))els.set(id,{value:1,style:{},src:'',paused:false,hidden:id==='stageMessage'});return els.get(id);},gradient={addColorStop(){}},g=new Proxy({createLinearGradient:()=>gradient,drawImage(){images++;}},{get(t,k){return t[k]||(()=>{});},set(t,k,v){if(k==='shadowBlur'&&v>0)blurPasses++;t[k]=v;return true;}}),state={playing:true,paused:false,noteTravel:.65,noteCursor:0,notes,holds:[null,null,null,null],pressed:[false,false,false,false],flashes:[0,0,0,0],palette:colors,buffer:{duration:20},analysis:{bpm:120},feedbackUntil:Infinity,canvasDpr:2};const c={E,state,$,g,w:1200,h:600,songTime:()=>1,offset:()=>0,drawStageBackground(){},point:(lane,p)=>({x:45+lane*273,y:28+p*530}),quad(){},drawHoldCues(){},drawHitEffects(){},fmt:String,requestAnimationFrame(){},judge(){},ctx:{currentTime:1}};if(cached)c.PulseNoteSprites=cache;vm.createContext(c);vm.runInContext(app.slice(app.indexOf('function render(now)'),app.indexOf('function laneFromEvent')),c);c.render(1000);return {blurPasses,images};}
 const original=render(false),optimized=render(true);assert(original.blurPasses>=12);assert.equal(optimized.blurPasses,0);assert.equal(optimized.images,12);assert.equal(notes.filter(n=>n.result).length,0,'Rendering does not alter chart judgements');console.log('PASS: full-density cached heads/caps, identical placement and colors, bounded texture reuse, resize cleanup, fallback and removal of per-note live blur passes.');
 
-// Fast notes use one-to-one, pixel-aligned textures even at non-integer canvas scales.
-const sharp=cache.prepare(1200,600,1.17,colors,true,1.13),sharpDraws=[],target={drawImage(...args){sharpDraws.push(args);}};
-for(const travel of [.2,.35,.5])for(let frame=0;frame<120*travel;frame++){
- const y=28+530*frame/(120*travel);sharp.head(target,0,45.37,y,true);sharp.cap(target,0,45.37,y);
+
+function checkFast(cache,colors){
+ const sharp=cache.prepare(1200,600,1.17,colors,true,1.13);
+ let count=0;
+ for(const hz of [60,120,144,240])for(const travel of [.2,.35,.5]){
+  let previous;
+  for(let frame=0;frame<hz*travel;frame++){
+   const y=28+530*frame/(hz*travel),draws=[],g={fillRect(...args){draws.push({args,color:this.fillStyle});},drawImage(){throw Error('Unexpected texture blit');}};
+   sharp.head(g,0,45.37,y,true);sharp.cap(g,0,45.37,y);
+   assert.equal(draws.length,5);
+   for(const {args:[x,y,w,h]} of draws)for(const n of [x*1.17,y*1.13,w*1.17,h*1.13])assert(Math.abs(n-Math.round(n))<1e-8);
+   const [x,top,w,h]=draws[2].args;assert.equal(draws[2].color,colors[0]);
+   assert(Math.abs((top+h/2)*1.13-y*1.13)<=1);
+   if(previous){assert.equal(w,previous.w);assert.equal(h,previous.h);assert(Math.abs((top-previous.top)*1.13-530*1.13/(hz*travel))<=1.000001);}
+   previous={w,h,top};count++;
+  }
+ }
+ assert.equal(cache.prepare(1200,600,1.17,colors,true,1.13),sharp);
+ return count;
 }
-for(const [image,x,y,width,height] of sharpDraws){
- assert(Math.abs(x*1.17-Math.round(x*1.17))<1e-8);assert(Math.abs(y*1.13-Math.round(y*1.13))<1e-8);
- assert(Math.abs(width*1.17-image.width)<1e-8);assert(Math.abs(height*1.13-image.height)<1e-8);
- assert(image.fills.every(f=>f.blur===0),'Fast sprites have no diffuse glow');
-}
-assert.equal(cache.prepare(1200,600,1.17,colors,true,1.13),sharp,'Fast textures are cached, not rebuilt per frame');
-assert.notEqual(cache.prepare(1200,600,1.17,colors,false,1.13),sharp,'Normal travel retains its original glow');
-console.log('PASS: crisp fast-travel heads and caps at 120 Hz, including fractional backing-store scales.');
+const fastCache=S.createCache({createElement(){throw Error('Fast notes must not allocate textures');}});checkFast(fastCache,colors);
+console.log('PASS: fixed-size pixel-aligned notes without texture blits at 60–240Hz.');

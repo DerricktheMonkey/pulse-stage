@@ -4,6 +4,8 @@ const normal=P.createPlayfieldBudget(),video=P.createPlayfieldBudget();
 const high=normal.pixelRatio(1920,1080,2);
 const moving=video.pixelRatio(1920,1080,2,true);
 assert(moving<high,'Video/GIF backgrounds should reduce note-canvas raster cost from the first frame');
+assert.equal(video.pixelRatio(1920,1080,1,true),1,'1080p playfields never upscale a sub-native canvas');
+assert(video.pixelRatio(3840,2160,1,true)<1,'Very large canvases retain the protective raster budget');
 assert.equal(video.pixelRatio(600,400,1,true),1,'Small, standard-DPI playfields retain native resolution');
 // Simulate 120Hz callbacks that occasionally skip a refresh but never take 25ms.
 // Previously these were invisible to the adaptive quality budget.

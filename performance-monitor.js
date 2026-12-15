@@ -25,7 +25,9 @@ function createPlayfieldBudget(){
   // Spend less GPU bandwidth on the transparent note surface when it must
   // be composited over a moving video/GIF. This does not rescale the source.
   const pixelBudget=((active?activeLimited:nextLimited)||movingBackground)?1200000:2400000;
-  return Math.min(nativeRatio,Math.sqrt(pixelBudget/(width*height)));
+  // Avoid upscaling a low-resolution canvas on standard 1080p displays.
+  const area=width*height,minimum=area<=2400000?Math.min(1,nativeRatio):0;
+  return Math.min(nativeRatio,Math.max(minimum,Math.sqrt(pixelBudget/area)));
  }
  return {update,pixelRatio};
 }
