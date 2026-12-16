@@ -267,3 +267,9 @@
   #battleDialog[open][data-screen="result"] .battle-award { animation: award-enter .4s ease-out both; }
   @keyframes award-enter { from { opacity: 0; transform: translateY(8px) scale(.84); } }
 }
+
+/* Native-resolution GPU notes are beneath the existing input/effect canvas. */
+.note-gpu{position:absolute;top:0;left:0;width:100%;height:100%;z-index:1;pointer-events:none;display:block}
+#opponentNotesGPU{left:auto;right:0}
+.battle-split .note-gpu{width:var(--field-width)}
+.running .note-gpu{height:calc(100% - 64px - env(safe-area-inset-bottom,0px))}

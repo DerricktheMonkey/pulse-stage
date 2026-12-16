@@ -85,6 +85,7 @@ function createMonitor(){
   if(songTime>=0){add(current.whole,dt,error,drawMs);current.recent[current.cursor]={at:now,dt,error,drawMs,songTime};current.cursor=(current.cursor+1)%2400;}
   if(songTime>=3)current.done=true;
  }
+ function renderer(name,canvas,travel){if(current){current.metadata.renderer=name;current.metadata.canvas=canvas;current.metadata.travel=travel;}}
  function motionChanged(){if(current)current.metadata.motionChanges=(current.metadata.motionChanges||0)+1;}
  function pause(){if(current)current.last=null;}
  function snapshots(){return [current,...history].filter(Boolean).map(run=>{
@@ -94,13 +95,13 @@ function createMonitor(){
   return {metadata:{...run.metadata},video:run.videoStart&&run.videoLast?{total:Math.max(0,run.videoLast.total-run.videoStart.total),dropped:Math.max(0,run.videoLast.dropped-run.videoStart.dropped)}:null,complete:run.done,position:recent.length?recent[recent.length-1].songTime:0,recent:{...b,fps:b.totalMs?1000*b.frames/b.totalMs:0,cadenceMs:cadence,estimatedMissed:missed},...Object.fromEntries(['countdown','opening','following','whole'].map(phase=>{const b=run[phase];return [phase,{...b,fps:b.totalMs?1000*b.frames/b.totalMs:0}];}))};
  });}
  function report(){const runs=snapshots();if(!runs.length)return 'Play a level for at least three seconds, then pause to see its opening performance.';return runs.map((run,i)=>{
-  const m=run.metadata,lines=['Pulse Stage · performance report · build '+(m.build||'unknown')+(i?' · previous run':''),'Level: '+(m.level||'unknown')+' · '+(m.difficulty||'unknown'),'Background motion: '+(m.motion?'ON':'OFF')+' · '+(m.background||'none'),'Canvas: '+(m.canvas||'unknown'),'Browser: '+(m.browser||'unknown')];
+  const m=run.metadata,lines=['Pulse Stage · performance report · build '+(m.build||'unknown')+(i?' · previous run':''),'Level: '+(m.level||'unknown')+' · '+(m.difficulty||'unknown'),'Background motion: '+(m.motion?'ON':'OFF')+' · '+(m.background||'none'),'Renderer: '+(m.renderer||'unknown')+(Number.isFinite(m.travel)?' · '+m.travel.toFixed(2)+'s travel':''),'Canvas: '+(m.canvas||'unknown'),'Browser: '+(m.browser||'unknown')];
   for(const [phase,label] of [['countdown','Count-in'],['opening','First second'],['following','Seconds 1–3'],['whole','Full run'],['recent','Last 5 seconds']]){const b=run[phase];lines.push(label+': '+(b.frames?b.fps.toFixed(1)+' fps, worst '+b.worstMs.toFixed(1)+'ms, '+b.slowFrames+' slow frames, clock gap '+b.maxClockErrorMs.toFixed(1)+'ms, draw '+b.maxDrawMs.toFixed(1)+'ms':'not enough frames'));}
   if(run.recent.frames)lines.push('Recent cadence: '+(1000/run.recent.cadenceMs).toFixed(1)+' Hz; estimated missed refreshes: '+run.recent.estimatedMissed+'. Browser callbacks measured; GPU/display presentation is not measured.');
   if(run.video)lines.push('Background video frames since start: '+run.video.total+', dropped '+run.video.dropped+(run.video.total?' ('+(100*run.video.dropped/run.video.total).toFixed(1)+'%)':'')+'.');
   if(run.recent.frames&&run.recent.estimatedMissed>0&&run.recent.maxDrawMs<run.recent.cadenceMs*.75)lines.push('Display callbacks skipped while canvas draw time stayed short; investigate video decoding/compositing or browser scheduling.');
   if(m.motionChanges)lines.push('Background motion changed during this run — restart for a clean comparison.');if(!run.complete)lines.push('Partial sample — play through the first three seconds for a full comparison.');return lines.join('\n');}).join('\n\n');}
- return {begin,sample,pause,motionChanged,captureVideoQuality,snapshots,report};
+ return {begin,sample,pause,motionChanged,renderer,captureVideoQuality,snapshots,report};
 }
 const api={createMonitor,...createMonitor(),createPlayfieldBudget,playfield:createPlayfieldBudget(),createNoteMotionClock,noteMotion:createNoteMotionClock()};if(typeof module!=='undefined')module.exports=api;root.PulsePerformance=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
