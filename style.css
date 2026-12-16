@@ -273,3 +273,6 @@
 #opponentNotesGPU{left:auto;right:0}
 .battle-split .note-gpu{width:var(--field-width)}
 .running .note-gpu{height:calc(100% - 64px - env(safe-area-inset-bottom,0px))}
+
+/* The worker canvas clones the original GPU layer; no geometry changes. */
+#opponentNotesGPUWorker{left:auto;right:0}
