@@ -276,3 +276,7 @@
 
 /* The worker canvas clones the original GPU layer; no geometry changes. */
 #opponentNotesGPUWorker{left:auto;right:0}
+
+/* Only the renderer changes: retain the original lane and canvas geometry. */
+.note-compositor{overflow:hidden;contain:layout paint;pointer-events:none}
+#opponentNotesGPUCompositor{left:auto;right:0}
