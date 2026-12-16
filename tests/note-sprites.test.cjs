@@ -23,6 +23,9 @@ function checkFast(cache,colors){
    for(const {args:[x,y,w,h]} of draws)for(const n of [x*1.17,y*1.13,w*1.17,h*1.13])assert(Math.abs(n-Math.round(n))<1e-8);
    const [x,top,w,h]=draws[2].args;assert.equal(draws[2].color,colors[0]);
    assert(Math.abs((top+h/2)*1.13-y*1.13)<=1);
+   assert(Math.abs((x+w/2)*1.17-(45.37+273/2)*1.17)<=1,'Fast head must be centered in its lane');
+   const [cx,cy,cw,ch]=draws[4].args;
+   assert(Math.abs((cx+cw/2)*1.17-(45.37+273/2)*1.17)<=1,'Fast hold cap must be centered in its lane');
    if(previous){assert.equal(w,previous.w);assert.equal(h,previous.h);assert(Math.abs((top-previous.top)*1.13-530*1.13/(hz*travel))<=1.000001);}
    previous={w,h,top};count++;
   }
@@ -32,3 +35,15 @@ function checkFast(cache,colors){
 }
 const fastCache=S.createCache({createElement(){throw Error('Fast notes must not allocate textures');}});checkFast(fastCache,colors);
 console.log('PASS: fixed-size pixel-aligned notes without texture blits at 60–240Hz.');
+
+// Every lane, including the first and last, must stay within its own boundaries.
+for(const width of [480,1200,1920])for(const dpr of [1,1.17,2]){
+ const laneWidth=width*.91/4,sharp=fastCache.prepare(width,600,dpr,colors,true,dpr);
+ for(let lane=0;lane<4;lane++)for(const chord of [false,true]){
+  const left=width*.045+lane*laneWidth,center=left+laneWidth/2,rects=[];
+  const g={fillRect(x,y,w,h){rects.push({x,y,w,h});}};
+  sharp.head(g,lane,left,300,chord);sharp.cap(g,lane,left,400);
+  for(const {x,w} of rects){assert(Math.abs((x+w/2-center)*dpr)<=1,'Note must align with lane center');assert(x>=left-1/dpr&&x+w<=left+laneWidth+1/dpr,'Note must not spill outside its lane');}
+ }
+}
+console.log('PASS: all four lanes centered at multiple playfield widths and pixel densities.');

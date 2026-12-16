@@ -8,13 +8,14 @@ function createCache(doc,bitmapFactory=typeof root.createImageBitmap==='function
   for(const canvas of owned){canvas.width=1;canvas.height=1;}owned=[];key='';current=null;
   const laneWidth=width*.91/4,laneHeight=height-70,pad=56,heads=new Map(),caps=new Map();
   // Fast notes use opaque, fixed-size rectangles instead of padded textures.
-  // Snap the center once and use integer edge offsets to prevent size shimmer.
+  // The caller supplies the lane's left edge; snap its center once to prevent size shimmer.
+  const centerPixel=x=>Math.round((x+laneWidth/2)*dpr);
   if(crisp){
    const rect=(a,b,inset,color)=>({left:Math.round((-laneWidth/2+inset)*dpr),right:Math.round((laneWidth/2-inset)*dpr),top:Math.round(a*laneHeight*dprY),bottom:Math.round(b*laneHeight*dprY),color});
    const dark=rect(-.037,.037,3,'#09101d'),highlight=rect(-.03,-.02,6,'#ffffff'),outline=rect(-.041,.041,2,'#fff2b5'),gold=rect(-.034,.034,4,'#fff7d9'),cap=rect(-.009,.009,7,'#fff9df');
    const fills=palette.map(color=>rect(-.03,.03,5,color));
    const paint=(g,r,x,y)=>{g.fillStyle=r.color;g.fillRect((x+r.left)/dpr,(y+r.top)/dprY,Math.max(1,r.right-r.left)/dpr,Math.max(1,r.bottom-r.top)/dprY);};
-   current={head(g,lane,x,y,chord){const px=Math.round(x*dpr),py=Math.round(y*dprY);if(chord){paint(g,outline,px,py);paint(g,gold,px,py);}else paint(g,dark,px,py);paint(g,fills[lane],px,py);paint(g,highlight,px,py);},cap(g,lane,x,y){paint(g,cap,Math.round(x*dpr),Math.round(y*dprY));}};
+   current={head(g,lane,x,y,chord){const px=centerPixel(x),py=Math.round(y*dprY);if(chord){paint(g,outline,px,py);paint(g,gold,px,py);}else paint(g,dark,px,py);paint(g,fills[lane],px,py);paint(g,highlight,px,py);},cap(g,lane,x,y){paint(g,cap,centerPixel(x),Math.round(y*dprY));}};
    key=signature;return current;
   }
   function fail(){for(const canvas of owned){canvas.width=1;canvas.height=1;}owned=[];key=signature;return null;}
