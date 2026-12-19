@@ -29,13 +29,13 @@ function offset(){return +$('offset').value/1000||0;}
 function bestKey(){return 'ordered-perfect-v1|'+state.name+'|'+state.difficulty+'|'+state.notes.length;}
 function showBest(){const b=state.best[bestKey()];$('best').textContent=b?String(b.score).padStart(7,'0'):'—';$('bestDetail').textContent=b?b.accuracy.toFixed(2)+'% accuracy · '+b.combo+' max combo':'No saved score.';}
 function updateStageTitle(){const title=state.name||'Pulse Stage';$('stageTitle').textContent=title;$('nowPlaying').textContent=title;$('nowPlaying').title=title;}
-function updateNoteTravel(){state.noteTravel=E.scrollTravel(state.notes,+$('speed').value,state.difficulty);$('speedValue').textContent=state.noteTravel.toFixed(2)+'s';}
+function updateNoteTravel(){const requested=E.scrollTravel(state.notes,+$('speed').value,state.difficulty);state.noteTravel=$('noteClarity')?.checked!==false?Math.max(.9,requested):requested;$('speedValue').textContent=state.noteTravel.toFixed(2)+'s';}
 function updateMeta(){if($('fillGapsBtn')){$('fillGapsBtn').hidden=true;$('fillGapsBtn').disabled=!state.buffer||!state.notes.length||state.busy||state.loading;}if($('fillGapsHint'))$('fillGapsHint').hidden=true;updateNoteTravel();updateLife();updateStageTitle();E.markChords(state.notes);const d=state.buffer?.duration||0;$('songName').textContent=state.name||'Import your song';$('trackDuration').textContent=fmt(d);$('totalTime').textContent=fmt(d);$('bpmLabel').textContent=state.analysis?`~${state.analysis.bpm} BPM`:'— BPM';$('noteCount').textContent=state.notes.length+' NOTES';$('generateBtn').disabled=!state.buffer||state.busy||state.loading;$('playBtn').disabled=!state.buffer||!state.notes.length||state.busy||state.loading;$('editorPosition').max=Math.max(0,d-10);$('saveLocalBtn').disabled=$('uploadSongBtn').disabled=!state.buffer||!state.notes.length||state.busy||state.loading;showBest();drawEditor();if(typeof refreshRecorder==='function')refreshRecorder();}
 function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open('pulse-stage',1);r.onupgradeneeded=()=>r.result.createObjectStore('studio');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 async function save(key,value){if(!db)return false;try{await new Promise((resolve,reject)=>{const t=db.transaction('studio','readwrite');t.objectStore('studio').put(value,key);t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});return true;}catch(e){status('Browser storage is full or unavailable. You can still play; export your chart to keep edits.');return false;}}
 function read(key){return new Promise(resolve=>{if(!db)return resolve(null);const r=db.transaction('studio').objectStore('studio').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>resolve(null);});}
 function saveChart(){save('chart',{authoredChart:state.customChart?null:state.authoredChart,creatorTiming:state.creatorTiming,name:state.name,difficulty:state.difficulty,rating:state.rating,chordGlow:state.chordGlow!==false,customChart:state.customChart,notes:chartNotes(),bpm:state.analysis?.bpm,audioTrim:state.audioTrim});updateMeta();}
-function preferences(){save('preferences',{playDifficulty:state.playDifficulty,...Object.fromEntries(['speed','offset','volume','dim','practice','trainingRate','backgroundMotion'].map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value])),gameplayVersion:2,scrollSpeedVersion:1});}
+function preferences(){save('preferences',{playDifficulty:state.playDifficulty,...Object.fromEntries(['speed','offset','volume','dim','practice','trainingRate','backgroundMotion','noteClarity'].map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value])),gameplayVersion:2,scrollSpeedVersion:1});}
 function restoreScrollSpeed(prefs){if(prefs?.scrollSpeedVersion!==1){$('speed').value='.65';preferences();}}
 function prepareSongAudio(buffer,chart={}){
  return typeof PulseAudioTrim==='undefined'?{buffer,chart,audioTrim:null}:PulseAudioTrim.prepare(buffer,chart,(channels,length,rate)=>audio().createBuffer(channels,length,rate));
@@ -144,7 +144,7 @@ async function prepareLevelStart(){
  if(media===state.media&&media)samplePalette();
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
  if(typeof resize==='function')resize();
- if(typeof PulseNoteSprites!=='undefined'){const crisp=($('speed').value/trainingPlaybackRate())<=.5;PulseNoteSprites.prepare(w,h,state.canvasDpr||1,state.palette,crisp,state.canvasDprY||state.canvasDpr||1);PulseNoteSprites.effects?.prepare(state.palette);await Promise.all([PulseNoteSprites.warm?.(w,h,state.canvasDpr||1,state.palette,crisp,state.canvasDprY||state.canvasDpr||1),PulseNoteSprites.effects?.warm?.(state.palette)]);}
+ if(typeof PulseNoteSprites!=='undefined'){const crisp=true;PulseNoteSprites.prepare(w,h,state.canvasDpr||1,state.palette,crisp,state.canvasDprY||state.canvasDpr||1);PulseNoteSprites.effects?.prepare(state.palette);await Promise.all([PulseNoteSprites.warm?.(w,h,state.canvasDpr||1,state.palette,crisp,state.canvasDprY||state.canvasDpr||1),PulseNoteSprites.effects?.warm?.(state.palette)]);}
  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 }
 async function begin(){
@@ -168,7 +168,7 @@ function playBackground(){
 }
 function syncVideo(t){const video=$('bgVideo');if(!backgroundCanPlay(t)){video.pause();return;}if(!video.src||video.readyState<1)return;playBackground();}
 function trainingPlaybackRate(){if(state.editor||typeof BattleMode!=='undefined'&&BattleMode.active()||!$('practice')?.checked)return 1;const rate=Number($('trainingRate')?.value);return Number.isFinite(rate)&&rate>=.5&&rate<=2?rate:1;}
-function startSource(position,lead=0){if(position<0&&typeof PulsePerformance!=='undefined')PulsePerformance.begin({build:122,rate:trainingPlaybackRate(),level:state.name,difficulty:state.difficulty,motion:$('backgroundMotion')?.checked!==false,background:state.backgroundFile?.type||state.media?.tagName||'none',canvas:$('game').width+'×'+$('game').height,browser:navigator.userAgent});stopSource();const ac=audio(),rate=trainingPlaybackRate();state.playbackRate=rate;state.trainingRun=state.trainingRun||rate!==1||!!$('practice')?.checked;state.origin=ac.currentTime+lead-position/rate;state.rewindTarget=lead>0?position:undefined;state.presentationClock={time:audibleContextTime(),wall:performance.now()};const source=ac.createBufferSource();source.buffer=state.buffer;source.playbackRate.value=rate;source.connect(gain);state.source=source;
+function startSource(position,lead=0){if(position<0&&typeof PulsePerformance!=='undefined')PulsePerformance.begin({build:123,rate:trainingPlaybackRate(),level:state.name,difficulty:state.difficulty,motion:$('backgroundMotion')?.checked!==false,background:state.backgroundFile?.type||state.media?.tagName||'none',canvas:$('game').width+'×'+$('game').height,browser:navigator.userAgent});stopSource();const ac=audio(),rate=trainingPlaybackRate();state.playbackRate=rate;state.trainingRun=state.trainingRun||rate!==1||!!$('practice')?.checked;state.origin=ac.currentTime+lead-position/rate;state.rewindTarget=lead>0?position:undefined;state.presentationClock={time:audibleContextTime(),wall:performance.now()};const source=ac.createBufferSource();source.buffer=state.buffer;source.playbackRate.value=rate;source.connect(gain);state.source=source;
  if(typeof PulsePerformance!=='undefined')PulsePerformance.captureVideoQuality?.($('bgVideo'));
  source.start(ac.currentTime+lead+Math.max(0,-position)/rate,Math.max(0,position));state.playing=true;state.paused=false;state.resumedAt=ac.currentTime;syncVideo(position);updateLife();$('game')?.focus?.({preventScroll:true});}
 function pause(showMenu=true){if(typeof BattleMode!=='undefined'&&BattleMode.isRunning()){BattleMode.pause();return;}if(state.playing){const rewindDelay=state.rewindTarget===undefined?0:Math.max(0,state.origin+state.rewindTarget/(state.playbackRate||1)-audibleContextTime());state.position=songTime();if(typeof PulsePerformance!=='undefined'){PulsePerformance.captureVideoQuality?.($('bgVideo'));PulsePerformance.pause();}stopSource();state.rewindDelay=rewindDelay;state.playing=false;state.paused=true;if(showMenu){state.pressed.fill(false);state.pointers.clear();}$('bgVideo').pause();state.practiceFrozen=!showMenu;$('pauseBtn').textContent='▶ Resume';if(showMenu){$('pauseMenu').showModal();$('resumeGame')?.focus?.({preventScroll:true});}if(typeof refreshPerformanceReport==='function')refreshPerformanceReport();}else if(state.paused){if(showMenu&&state.practiceFrozen){state.practiceFrozen=false;$('pauseMenu').showModal();$('resumeGame')?.focus?.({preventScroll:true});return;}state.practiceFrozen=false;$('feedback').textContent='';state.feedbackUntil=0;requestGameFullscreen();audio().resume().then(()=>{if($('pauseMenu').open)$('pauseMenu').close();startSource(state.position,state.rewindDelay||0);$('pauseBtn').textContent='Ⅱ Pause';$('stageMessage').hidden=true;});}}
@@ -211,22 +211,18 @@ function finish(complete=true,early=false){if(typeof BattleMode!=='undefined'&&B
  if(typeof PulsePerformance!=='undefined')PulsePerformance.captureVideoQuality?.($('bgVideo'));
  stopSource();state.playing=false;state.paused=false;clearInput();$('bgVideo').pause();document.body.classList.remove('running');$('pauseBtn').disabled=true;leaveFullscreen();updateLife();$('results').querySelector('.eyebrow').textContent=early?'TRACK ENDED EARLY':complete?'TRACK COMPLETE':'STAGE FAILED';const acc=state.judged?100*state.weight/state.judged:0;const rank=early?'—':E.rank(state.counts,state.notes.length,complete);$('resultTitle').textContent=early?'Results so far.':complete?(rank==='SS'?'All Perfect':state.counts.MISS===0?'No misses':'Results'):'Life depleted.';$('grade').textContent=rank;$('grade').classList.toggle('all-perfect',rank==='SS');$('resultStats').replaceChildren();for(const [label,value] of Object.entries({Score:state.score,Accuracy:acc.toFixed(2)+'%','Max Perfect combo':state.maxCombo,...state.counts})){const row=document.createElement('div');row.className='stat-row';const l=document.createElement('span'),v=document.createElement('strong');l.textContent=label;v.textContent=value;row.append(l,v);$('resultStats').append(row);}if(complete&&!early&&!state.trainingRun&&!$('practice').checked&&(!state.best[bestKey()]||state.score>state.best[bestKey()].score)){state.best[bestKey()]={score:state.score,accuracy:acc,combo:state.maxCombo,rank};save('best',state.best);showBest();}$('results').showModal();if(typeof Leaderboard!=='undefined')Leaderboard.finishRun(complete&&!early&&!state.trainingRun&&!$('practice').checked);}
 const canvas=$('game'),g=canvas.getContext('2d');let w=0,h=0;
-// Compile once before play; keep the normal 2D surface for input and hit effects.
-const gpuNotes=typeof PulseGpuNotes!=='undefined'&&typeof PulseNoteSprites!=='undefined'?{local:PulseGpuNotes.createLayer($('gameNotesGPU')),remote:PulseGpuNotes.createLayer($('opponentNotesGPU')),cache:PulseNoteSprites.createCache(document)}:null;
-const compositorNotes=typeof PulseCompositorNotes!=='undefined'?{local:PulseCompositorNotes.createLayer($('gameNotesGPU')),remote:PulseCompositorNotes.createLayer($('opponentNotesGPU'))}:null;
+// One native-resolution surface per playfield; no animated DOM or GPU overlay.
 function resize(){
- const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
+ const r=canvas.getBoundingClientRect(),dpr=devicePixelRatio||1;
  if(!r.width||!r.height)return;
  w=r.width;h=r.height;
- const movingBackground=(state.media?.tagName==='VIDEO'||state.backgroundFile?.type==='image/gif')&&
-  $('backgroundMotion')?.checked!==false;
- const scale=typeof PulsePerformance==='undefined'?dpr:PulsePerformance.playfield.pixelRatio(w,h,dpr,movingBackground);
+ const scale=dpr; // Never upscale a lower-resolution gameplay backing store.
  const width=Math.round(w*scale),height=Math.round(h*scale);
  if(typeof BattleView!=='undefined')BattleView.resize(width,height,w,h);
  if(canvas.width===width&&canvas.height===height&&state.canvasDpr===width/w&&state.canvasDprY===height/h)return;
  canvas.width=width;canvas.height=height;
  // Keep the warmed note textures across a resolution change.
- state.canvasDpr=width/w;state.canvasDprY=height/h;g.setTransform(state.canvasDpr,0,0,state.canvasDprY,0,0);
+ state.canvasDpr=width/w;state.canvasDprY=height/h;g.setTransform(state.canvasDpr,0,0,state.canvasDprY,0,0);g.imageSmoothingEnabled=false;
  if(!state.playing&&!state.paused)drawEditor();
 }new ResizeObserver(resize).observe(canvas);
 function point(lane,p){const width=w*.91;return {x:w/2+(lane/4-.5)*width,y:28+(h-70)*p};}
@@ -238,7 +234,7 @@ function render(now){
  if(typeof PulsePerformance!=='undefined'&&PulsePerformance.playfield.update(now,state.playing,state.paused)){
   resize();
  }
- const monitor=typeof PulsePerformance!=='undefined'&&state.playing,drawStarted=monitor?performance.now():0;g.clearRect(0,0,w,h);drawStageBackground(now);const active=state.playing||state.paused,t=active?songTime():0,travel=state.noteTravel||+$('speed').value,chartOffset=offset(),chartT=t-chartOffset,sprites=typeof PulseNoteSprites!=='undefined'?PulseNoteSprites.prepare(w,h,state.canvasDpr||1,state.palette,travel/(state.playbackRate||1)<=.5,state.canvasDprY||state.canvasDpr||1):null,countdown=state.rewindTarget===undefined?0:Math.max(0,state.origin+state.rewindTarget/(state.playbackRate||1)-audibleContextTime());
+ const monitor=typeof PulsePerformance!=='undefined'&&state.playing,drawStarted=monitor?performance.now():0;g.clearRect(0,0,w,h);drawStageBackground(now);const active=state.playing||state.paused,t=active?songTime():0,travel=state.noteTravel||+$('speed').value,chartOffset=offset(),chartT=t-chartOffset,sprites=typeof PulseNoteSprites!=='undefined'?PulseNoteSprites.prepare(w,h,state.canvasDpr||1,state.palette,true,state.canvasDprY||state.canvasDpr||1):null,countdown=state.rewindTarget===undefined?0:Math.max(0,state.origin+state.rewindTarget/(state.playbackRate||1)-audibleContextTime());
  // Drawing follows the display timestamp, not variable callback dispatch delay.
  // Keep chartT on the audio clock for all hit/miss and hold judgments.
  const frameT=state.playing&&state.presentationClock?Math.max(state.rewindTarget??-Infinity,
@@ -247,11 +243,7 @@ function render(now){
    :t-Math.max(0,(state.presentationClock.wall-now)/1000)*(state.playbackRate||1)):t;
  if((!state.playing||ctx.state==='suspended')&&typeof PulsePerformance!=='undefined')PulsePerformance.noteMotion?.reset();
  const showNotes=active&&$('stageMessage').hidden&&t>=-(state.openingLead||0);
- const gpu=typeof gpuNotes!=='undefined'?gpuNotes:null,fast=active&&travel/(state.playbackRate||1)<=.5;
- const threaded=typeof compositorNotes!=='undefined'?compositorNotes:null;
- const drawRate=state.playing&&countdown<=0&&ctx.state!=='suspended'?(state.playbackRate||1):0;
- const localThreaded=submitCompositorField(threaded?.local,state,fast,now,frameT,chartOffset,travel,showNotes,drawRate);
- const gpuDrawn=localThreaded?(gpu?.local?.hide(),true):drawFrameField(state,g,gpu?.local,gpu?.cache,fast,now,frameT,chartOffset,travel,sprites,showNotes);
+ drawPlayfield(state,g,now,frameT,chartOffset,travel,sprites,showNotes);
  if(active){
   if(state.playing&&countdown<=0){
    for(const n of state.holds){if(!n||n.result)continue;if(state.pressed[n.lane]&&chartT>=n.time+n.duration){state.releaseUntil[n.lane]=now+650;judge(n,n.startGrade||'PERFECT');state.holds[n.lane]=null;}else if(!state.pressed[n.lane]&&ctx.currentTime-state.resumedAt>.3){judge(n,'MISS');state.holds[n.lane]=null;}if(!state.playing)break;}
@@ -267,32 +259,13 @@ function render(now){
  // Both sides use this display frame, geometry and sprite cache. Only the local chart is judged.
  const peer=typeof BattleView!=='undefined'&&BattleView.frame(now,state.judged?100*state.weight/state.judged:100);
  if(peer){
-  if(submitCompositorField(threaded?.remote,peer,fast,now,frameT,chartOffset,travel,showNotes,drawRate))gpu?.remote?.hide();
-  else drawFrameField(peer,peer.surface,gpu?.remote,gpu?.cache,fast,now,frameT,chartOffset,travel,sprites,showNotes);
+  drawPlayfield(peer,peer.surface,now,frameT,chartOffset,travel,sprites,showNotes);
   drawHoldCues(now,chartT,peer,peer.surface);
   drawHitEffects(now,peer,peer.surface);
- }else{gpu?.remote?.hide();threaded?.remote?.stop();}
- if(now>state.feedbackUntil&&$('feedback').textContent)$('feedback').textContent='';const progress=state.buffer?Math.max(0,Math.min(1,(active?t:state.position)/state.buffer.duration)):0;$('progressFill').style.transform='scaleX('+progress+')';const elapsed=fmt(active?t:state.position);if($('elapsed').textContent!==elapsed)$('elapsed').textContent=elapsed;if(state.hudDirty){state.hudDirty=false;updateHUD();}if(monitor){PulsePerformance.renderer?.(localThreaded?'Compositor animation':gpuDrawn?'WebGL native':'Canvas 2D',localThreaded?Math.round(w*(devicePixelRatio||1))+'×'+Math.round(h*(devicePixelRatio||1)):gpuDrawn?gpu.local.canvas.width+'×'+gpu.local.canvas.height:typeof canvas!=='undefined'?canvas.width+'×'+canvas.height:'unknown',travel);PulsePerformance.sample(now,t,performance.now()-drawStarted);}requestAnimationFrame(render);}
-function submitCompositorField(layer,field,fast,now,frameT,chartOffset,travel,showNotes,rate){
- if(!layer)return false;
- if(!fast||!showNotes||!(rate>0)){layer.stop();return false;}
- return layer.update({w,h,dpr:devicePixelRatio||1,now,frameT,chartOffset,travel,showNotes,rate,palette:state.palette,chordGlow:state.chordGlow,field,noteIndex:E.noteIndex});
-}
-function drawFrameField(field,surface,layer,cache,fast,now,frameT,chartOffset,travel,sprites,showNotes){
- if(fast&&layer&&cache){
-  try{
-   if(layer.begin(w,h,devicePixelRatio||1)){
-    const sharp=cache.prepare(w,h,layer.scaleX,state.palette,true,layer.scaleY);
-    if(sharp){drawPlayfield(field,layer,now,frameT,chartOffset,travel,sharp,showNotes);if(layer.end())return true;}
-   }
-  }catch{layer.disable();}
  }
- layer?.hide();
- drawPlayfield(field,surface,now,frameT,chartOffset,travel,sprites,showNotes);
- return false;
-}
+ if(now>state.feedbackUntil&&$('feedback').textContent)$('feedback').textContent='';const progress=state.buffer?Math.max(0,Math.min(1,(active?t:state.position)/state.buffer.duration)):0;$('progressFill').style.transform='scaleX('+progress+')';const elapsed=fmt(active?t:state.position);if($('elapsed').textContent!==elapsed)$('elapsed').textContent=elapsed;if(state.hudDirty){state.hudDirty=false;updateHUD();}if(monitor){PulsePerformance.renderer?.('Canvas 2D pixel-aligned',canvas.width+'×'+canvas.height,travel);PulsePerformance.sample(now,t,performance.now()-drawStarted);}requestAnimationFrame(render);}
 function drawPlayfield(field,g,now,frameT,chartOffset,travel,sprites,showNotes){
- const rect=(lane,a,b,color,inset)=>quad(lane,a,b,color,inset,g);
+ const rect=(lane,a,b,color,inset=1)=>{const sx=state.canvasDpr||1,sy=state.canvasDprY||sx,lw=w*.91/4,x=w*.045+lane*lw;const l=Math.round((x+inset)*sx),r=Math.round((x+lw-inset)*sx),t=Math.round((28+(h-70)*a)*sy),bottom=Math.round((28+(h-70)*b)*sy);if(r>l&&bottom>t){g.fillStyle=color;g.fillRect(l/sx,t/sy,(r-l)/sx,(bottom-t)/sy);}};
  const colors=state.palette;
  for(let lane=0;lane<4;lane++){
   const intensity=Math.max(0,Math.min(1,1-(now-field.flashes[lane])/200));
@@ -310,13 +283,13 @@ function drawPlayfield(field,g,now,frameT,chartOffset,travel,sprites,showNotes){
    rect(n.lane,tail,Math.min(p,1.07),color+(n.started?'bb':'88'),5);
    if(tail<=1.05){
     if(sprites){const at=point(n.lane,tail);sprites.cap(g,n.lane,at.x,at.y);}
-    else{g.shadowColor=color;g.shadowBlur=travel/(state.playbackRate||1)<=.5?0:14;rect(n.lane,tail-.009,tail+.009,'#fff9df',7);g.shadowBlur=0;}
+    else{g.shadowColor=color;g.shadowBlur=0;rect(n.lane,tail-.009,tail+.009,'#fff9df',7);g.shadowBlur=0;}
    }
   }
   if(n.started)return;
   if(sprites){const at=point(n.lane,p);sprites.head(g,n.lane,at.x,at.y,chord);return;}
   rect(n.lane,p-.037,p+.037,'#09101de6',3);
-  g.shadowColor=chord?'#fff2b5':color;g.shadowBlur=travel/(state.playbackRate||1)<=.5?0:chord?28:12;
+  g.shadowColor=chord?'#fff2b5':color;g.shadowBlur=0;
   if(chord){rect(n.lane,p-.041,p+.041,'#fff2b566',2);rect(n.lane,p-.034,p+.034,'#fff7d9',4);}
   rect(n.lane,p-.03,p+.03,color,5);g.shadowBlur=0;rect(n.lane,p-.03,p-.02,'#ffffffbb',6);
  }
@@ -390,7 +363,7 @@ function changeTrainingRate(id){
  syncTrainingControls();preferences();updateLife();status('Training '+rate.toFixed(2)+'× · song and notes change speed together.');
 }
 function settingsUI(){syncTrainingControls();if($('backgroundMotionBtn')){const motion=$('backgroundMotion')?.checked!==false;$('backgroundMotionBtn').textContent=motion?'Motion on':'Motion off';$('backgroundMotionBtn').setAttribute('aria-pressed',String(motion));}for(const [id,label,suffix] of [['speed','speedValue','s'],['volume','volumeValue','%'],['dim','dimValue','%']])$(label).textContent=$(id).value+suffix;$('bgVideo').style.opacity=$('bgImage').style.opacity=1-(+$('dim').value/100);if(gain)gain.gain.value=+$('volume').value/100;updateLife();updateNoteTravel();}
-['speed','volume','dim'].forEach(id=>$(id).oninput=()=>{settingsUI();preferences();});$('offset').onchange=()=>{$('offset').value=Math.max(-1000,Math.min(1000,+$('offset').value||0));preferences();};$('practice').onchange=()=>{if(state.playing)pause();const beatsLeft=(state.rewindDelay||0)/practiceBeatDuration();if(!$('practice').checked)$('trainingRate').value='1';state.playbackRate=trainingPlaybackRate();if(state.rewindDelay>0)state.rewindDelay=beatsLeft*practiceBeatDuration();if(state.playing||state.paused)state.trainingRun=true;syncTrainingControls();preferences();updateLife();};$('trainingRate').onchange=()=>changeTrainingRate('trainingRate');$('pauseTrainingRate').onchange=()=>changeTrainingRate('pauseTrainingRate');
+['speed','volume','dim'].forEach(id=>$(id).oninput=()=>{settingsUI();preferences();});$('noteClarity').onchange=()=>{updateNoteTravel();preferences();};$('offset').onchange=()=>{$('offset').value=Math.max(-1000,Math.min(1000,+$('offset').value||0));preferences();};$('practice').onchange=()=>{if(state.playing)pause();const beatsLeft=(state.rewindDelay||0)/practiceBeatDuration();if(!$('practice').checked)$('trainingRate').value='1';state.playbackRate=trainingPlaybackRate();if(state.rewindDelay>0)state.rewindDelay=beatsLeft*practiceBeatDuration();if(state.playing||state.paused)state.trainingRun=true;syncTrainingControls();preferences();updateLife();};$('trainingRate').onchange=()=>changeTrainingRate('trainingRate');$('pauseTrainingRate').onchange=()=>changeTrainingRate('pauseTrainingRate');
 function changeBackgroundMotion(){if(typeof PulsePerformance!=='undefined'&&state.playing){PulsePerformance.captureVideoQuality?.($('bgVideo'));PulsePerformance.motionChanged();}const enabled=$('backgroundMotion').checked;$('backgroundMotionBtn').textContent=enabled?'Motion on':'Motion off';$('backgroundMotionBtn').setAttribute('aria-pressed',String(enabled));if(!enabled)$('bgVideo').pause();else if(state.playing)syncVideo(songTime());preferences();}
 $('backgroundMotion').onchange=changeBackgroundMotion;$('backgroundMotionBtn').onclick=()=>{$('backgroundMotion').checked=!$('backgroundMotion').checked;changeBackgroundMotion();};
 function refreshPerformanceReport(){if(typeof PulsePerformance==='undefined')return;for(const id of ['performanceReport','battlePerformanceReport'])if($(id))$(id).textContent=PulsePerformance.report();}
